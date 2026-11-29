@@ -133,8 +133,8 @@ const paths = {
 	package: {
 		src: [
 			'**/*',
-			'vendor/**/*',
-			'vendor/**/.*',
+			'options/vendor/**/*',
+			'options/vendor/**/.*',
 			'!.vscode',
 			'!.idea',
 			'!.github',
