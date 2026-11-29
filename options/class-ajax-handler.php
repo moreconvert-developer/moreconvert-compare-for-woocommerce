@@ -39,10 +39,77 @@ if ( ! class_exists( 'Ajax_Handler' ) ) {
 			add_action( 'wp_ajax_' . $this->config['plugin_id'] . '_export_settings', array( $this, 'export_settings' ) );
 			add_action( 'wp_ajax_' . $this->config['plugin_id'] . '_ajax_saving', array( $this, 'ajax_saving' ) );
 
+			add_action( 'wp_ajax_' . $this->config['plugin_id'] . '_generate_api_key', array( $this, 'generate_api_key' ) );
+			add_action( 'wp_ajax_' . $this->config['plugin_id'] . '_revoke_api_key', array( $this, 'revoke_api_key' ) );
+
 			// Register route.
 			add_action( 'rest_api_init', array( $this, 'register_routes' ) );
 
 			add_filter( 'upload_mimes', array( $this, 'add_json_mimetype' ) );
+		}
+
+		/**
+		 * Handle API Key generation via safe AJAX requests
+		 */
+		public function generate_api_key() {
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( array( 'message' => __( 'Permission denied.', 'moreconvert-compare-for-woocommerce' ) ) );
+			}
+
+			check_ajax_referer( 'ajax-nonce', '_wpnonce' );
+
+			$option_id    = isset( $_POST['option_id'] ) ? sanitize_text_field( wp_unslash( $_POST['option_id'] ) ) : false;
+			$field_name   = isset( $_POST['field_name'] ) ? sanitize_text_field( wp_unslash( $_POST['field_name'] ) ) : false;
+			$section_name = isset( $_POST['section_name'] ) ? sanitize_key( wp_unslash( $_POST['section_name'] ) ) : false;
+
+			if ( ! $option_id || ! $field_name || ! $section_name ) {
+				wp_send_json_error( array( 'message' => __( 'Missing target configurations.', 'moreconvert-compare-for-woocommerce' ) ) );
+			}
+
+			$this->validate_option_id( $option_id );
+
+			$new_api_key = 'mct_' . bin2hex( wp_generate_password( 16, false, false ) );
+			// Fetch current structured options array from DB.
+			$saved_options = apply_filters( 'moreconvert_framework_get_option', get_option( $option_id, array() ), $option_id );
+			if ( ! is_array( $saved_options ) ) {
+				$saved_options = array();
+			}
+
+			// Persist the raw key securely under its exact nested section configuration.
+			$saved_options[ $section_name ][ $field_name ] = $new_api_key;
+			update_option( $option_id, $saved_options );
+
+			wp_send_json_success( array( 'api_key' => $new_api_key ) );
+		}
+
+		/**
+		 * Handle API Key deletion/revocation via safe AJAX requests
+		 */
+		public function revoke_api_key() {
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( array( 'message' => __( 'Permission denied.', 'moreconvert-compare-for-woocommerce' ) ) );
+			}
+
+			check_ajax_referer( 'ajax-nonce', '_wpnonce' );
+
+			$option_id    = isset( $_POST['option_id'] ) ? sanitize_text_field( wp_unslash( $_POST['option_id'] ) ) : false;
+			$field_name   = isset( $_POST['field_name'] ) ? sanitize_text_field( wp_unslash( $_POST['field_name'] ) ) : false;
+			$section_name = isset( $_POST['section_name'] ) ? sanitize_key( wp_unslash( $_POST['section_name'] ) ) : false;
+
+			if ( ! $option_id || ! $field_name || ! $section_name ) {
+				wp_send_json_error( array( 'message' => __( 'Missing target configurations.', 'moreconvert-compare-for-woocommerce' ) ) );
+			}
+
+			$this->validate_option_id( $option_id );
+
+			$saved_options = apply_filters( 'moreconvert_framework_get_option', get_option( $option_id, array() ), $option_id );
+
+			if ( is_array( $saved_options ) && isset( $saved_options[ $section_name ][ $field_name ] ) ) {
+				unset( $saved_options[ $section_name ][ $field_name ] );
+				update_option( $option_id, $saved_options );
+			}
+
+			wp_send_json_success();
 		}
 
 		/**
@@ -62,6 +129,9 @@ if ( ! class_exists( 'Ajax_Handler' ) ) {
 			if ( ! $option_id || ! $attachment_id ) {
 				wp_send_json_error();
 			}
+
+			$this->validate_option_id( $option_id );
+
 			$options = new Options( $option_id );
 
 			$file_path    = get_attached_file( $attachment_id );
@@ -121,6 +191,9 @@ if ( ! class_exists( 'Ajax_Handler' ) ) {
 			if ( ! $option_id ) {
 				wp_send_json_error();
 			}
+
+			$this->validate_option_id( $option_id );
+
 			$options = new Options( $option_id );
 
 			$name = get_bloginfo( 'name' );
@@ -169,6 +242,9 @@ if ( ! class_exists( 'Ajax_Handler' ) ) {
 			if ( ! $option_id ) {
 				wp_send_json_error( array( 'message' => __( 'Missing option ID.', 'moreconvert-compare-for-woocommerce' ) ) );
 			}
+
+			$this->validate_option_id( $option_id );
+
 			$saved_options = apply_filters( 'moreconvert_framework_get_option', get_option( $option_id, array() ), $option_id );
 			$options       = isset( $data['mct-form-options'] ) ? json_decode( wp_unslash( $data['mct-form-options'] ), true ) : array(); // phpcs:ignore WordPress.Security
 			if ( ! is_array( $options ) || empty( $options ) ) {
@@ -326,10 +402,26 @@ if ( ! class_exists( 'Ajax_Handler' ) ) {
 		 * @return array
 		 */
 		public static function add_json_mimetype( $mimes ) {
-			// Add support for JSON files.
-			$mimes['json'] = 'application/json';
+			// Settings import is admin-only; do not widen upload types for other roles.
+			if ( current_user_can( 'manage_options' ) ) {
+				$mimes['json'] = 'application/json';
+			}
 
 			return $mimes;
+		}
+
+		/**
+		 * Validate option id.
+		 *
+		 * @param string $option_id Option id.
+		 *
+		 * @return void
+		 */
+		private function validate_option_id( $option_id ) {
+			$allowed = $this->config['allowed_option_ids'] ?? array();
+			if ( empty( $allowed ) || ! in_array( $option_id, $allowed, true ) ) {
+				wp_send_json_error( array( 'message' => __( 'Invalid option ID.', 'moreconvert-compare-for-woocommerce' ) ) );
+			}
 		}
 	}
 }

@@ -23,4 +23,23 @@
 
     <!-- Treat warnings separately (optional) -->
     <config name="ignore_warnings_on_exit" value="1"/>
+
+    <rule ref="WordPress.WP.I18n">
+        <properties>
+            <property name="text_domain">
+                <element value="moreconvert-compare-for-woocommerce"/>
+            </property>
+        </properties>
+    </rule>
+
+    <rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+        <properties>
+            <property name="prefixes">
+                <element value="moreconvert_compare"/>
+                <element value="MoreConvert"/>
+                <element value="MORECONVERT_COMPARE"/>
+                <element value="mc_compare"/>
+            </property>
+        </properties>
+    </rule>
 </ruleset>

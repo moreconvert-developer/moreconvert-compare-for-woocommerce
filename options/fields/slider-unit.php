@@ -17,7 +17,7 @@
  * @var $dependencies              string Dependencies
  * @var $field                     array  Array of all field attributes
  */
-
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }

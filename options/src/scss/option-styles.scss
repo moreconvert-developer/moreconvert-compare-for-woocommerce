@@ -9,6 +9,7 @@
 @use "forms" as forms;
 @use "select2" as select2;
 @use "wizard" as wizard;
+@use "email-builder" as emailBuilder;
 
 html[lang="en-US"] {
 	.mct-wrapper .mct-article .article-title h2,.wizard-content.mct-article > h2, .mct-wrapper table.form-table tr.row-options th[scope="row"] {
@@ -930,7 +931,7 @@ html[lang="en-US"] {
                     .add-new-row {
                         pointer-events:none;
                         background-color: rgba( 234,122,11,0.15 );
-                        color:var.$old-orange;
+                        color: var.$old-orange;
                         border:none;
                     }
                 }
@@ -1803,6 +1804,136 @@ html[lang="en-US"] {
 		}
 	}
 
+    .mct-orange-article {
+        border: 1px solid #FD5D00 !important;
+        -webkit-box-shadow: 0 5px 5px rgba(110, 55, 0, 0.1) !important;
+        box-shadow: 0 5px 5px rgba(110, 55, 0, 0.1) !important;
+        &:before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 132px;
+            height: 100%;
+            border-radius: 6px;
+            opacity: 0.15;
+            background: linear-gradient(90deg, #fd5d00 0%, #fff 100%);
+        }
+    }
+    .mct-premium-sidebar {
+        background: linear-gradient(#fd5d00 0%, #fc8d28 100%) !important;
+        border: 0.8px solid #fd5d00 !important;
+        -webkit-filter: drop-shadow(0px 6px 6px rgba(253, 93, 0, 0.16));
+        filter: drop-shadow(0px 6px 6px rgba(253, 93, 0, 0.16));
+        text-align: initial;
+        font-weight: 500;
+        font-size: 12px;
+        color: #fff;
+
+        figure {
+            margin: 0 !important;
+        }
+
+        .sidebar-title {
+            font-weight: 600;
+            color: #fff;
+            font-size: 19px;
+            margin-top: 10px;
+        }
+
+        .sidebar-content {
+            font-weight: 400;
+            font-size: 15px;
+            line-height: 23px;
+        }
+
+        .rate-btn {
+            border-radius: 8px;
+            background-color: rgba(255, 255, 255, 0.12);
+            border: 0.8px solid #fff;
+            color: #fff !important;
+            font-weight: 500;
+            font-size: 10px;
+            line-height: 21px;
+            padding: 10px;
+            background-image: url("../img/rating-stars.svg");
+            background-position: center right -20px;
+            background-repeat: no-repeat;
+            background-size: 130px;
+        }
+
+        .btn-primary {
+            text-align: center;
+            margin: 20px 0 10px;
+            width: 100%;
+            -webkit-box-shadow: 0 3px 4px rgba(91, 34, 0, 0.3) !important;
+            box-shadow: 0 3px 4px rgba(91, 34, 0, 0.3) !important;
+
+            span {
+                margin: 0 5px;
+                font-size: 15px !important;
+            }
+        }
+
+        .sidebar-footer-content {
+            margin-top: auto;
+        }
+    }
+    .mct-responsive-columns {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(max(210px, 45%), 1fr));
+        grid-gap: 10px;
+        justify-content: center;
+        grid-auto-flow: dense;
+
+        & > * {
+            min-width: 0;
+            word-break: break-word;
+        }
+    }
+    .mct-accordion {
+        overflow: hidden;
+        gap: 8px;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .mct-accordion-item {
+        // Hide default triangle and style the summary
+        summary {
+            list-style: none;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            padding: 0.75rem 1.25rem;
+            border: 1px solid #e4dbd0;
+            background: #fdf9f5;
+            border-radius: 8px;
+            transition: background 0.2s;
+
+            &:hover {
+                background: rgba(253, 249, 245, 0.8);
+            }
+
+            &::-webkit-details-marker {
+                /* display: none;*/
+            }
+        }
+
+        // Smooth animation for content
+        .mct-accordion-body {
+            max-height: 0;
+            overflow: hidden;
+            padding: 0 1.5rem;
+            transition: max-height 0.3s ease, padding 0.3s ease;
+            background: #fff;
+            line-height: 1.6;
+        }
+
+        &[open] .mct-accordion-body {
+            max-height: 500px; // adjust as needed
+        }
+    }
 	/**
 	 * Responsive Table
 	 */
@@ -2553,6 +2684,11 @@ body.mct-modal-enabled {
             left: 7px;
             right: auto;
         }
+    }
+    .mct-orange-article:before {
+        right: 0;
+        left: auto;
+        background: linear-gradient(-90deg, #fd5d00 0%, #fff 100%);
     }
 }
 

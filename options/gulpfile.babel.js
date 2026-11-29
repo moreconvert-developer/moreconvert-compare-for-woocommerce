@@ -26,7 +26,7 @@ const PRODUCTION =  !!yargs.argv.prod;
 const sass = gulpSass(sassCompiler);
 const paths      = {
 	styles: {
-		src: ['src/scss/option-styles.scss'],
+		src: ['src/scss/option-styles.scss' ],
 		dest: 'assets/css'
 	},
 	scripts: {

@@ -1,25 +1,94 @@
 <wpml-config>
-  <admin-texts>
-    <key name="moreconvert_compare_options">
-        <key name="texts">
-            <key name="add_to_compare_text"/>
-            <key name="select_product_text"/>
-            <key name="search_product_text"/>
-            <key name="no_products_text"/>
-            <key name="product_count_template_text"/>
-            <key name="no_more_products_text"/>
-            <key name="error_text"/>
-            <key name="add_to_cart_text"/>
-            <key name="specifications_text"/>
-            <key name="top_products_text"/>
-            <key name="stock_text"/>
-            <key name="reviews_text"/>
-            <key name="weight_text"/>
-            <key name="dimensions_text"/>
-            <key name="sku_text"/>
-            <key name="short_description_text"/>
-            <key name="reviews_format"/>
-        </key>
-    </key>
-  </admin-texts>
+	<admin-texts>
+		<key name="moreconvert_compare_options">
+			<key name="text">
+				<key name="add_to_compare_text"/>
+				<key name="select_product_text"/>
+				<key name="search_product_text"/>
+				<key name="no_products_text"/>
+				<key name="product_count_template_text"/>
+				<key name="error_text"/>
+				<key name="add_to_cart_text"/>
+				<key name="image_text"/>
+				<key name="price_text"/>
+				<key name="stock_text"/>
+				<key name="sku_text"/>
+				<key name="specifications_text"/>
+				<key name="top_products_text"/>
+				<key name="reviews_text"/>
+				<key name="weight_text"/>
+				<key name="dimensions_text"/>
+				<key name="short_description_text"/>
+				<key name="type_mismatch_text"/>
+				<key name="scope_blocked_text"/>
+				<key name="added_text"/>
+				<key name="removed_text"/>
+				<key name="limit_reached_text"/>
+				<key name="invalid_variation_text"/>
+				<key name="cart_added_text"/>
+				<key name="cart_error_text"/>
+				<key name="unavailable_text"/>
+				<key name="compare_now_text"/>
+				<key name="sticky_bar_title_text"/>
+				<key name="sticky_bar_count_text"/>
+				<key name="clear_list_text"/>
+				<key name="in_compare_text"/>
+				<key name="variation_partial_text"/>
+				<key name="variation_incomplete_text"/>
+				<key name="variation_invalid_text"/>
+				<key name="variation_pending_text"/>
+				<key name="variation_row_text"/>
+				<key name="variation_choose_text"/>
+				<key name="variation_done_text"/>
+				<key name="variation_clear_text"/>
+				<key name="variation_combination_text"/>
+				<key name="variation_pick_hint_text"/>
+				<key name="variation_add_text"/>
+				<key name="variation_cancel_text"/>
+				<key name="variation_choose_first_text"/>
+				<key name="variation_incomplete_pick_text"/>
+				<key name="variation_duplicate_text"/>
+				<key name="variation_same_parent_text"/>
+				<key name="share_text"/>
+				<key name="share_copy_text"/>
+				<key name="share_copied_text"/>
+				<key name="share_error_text"/>
+				<key name="share_manual_copy_text"/>
+				<key name="share_disabled_text"/>
+				<key name="share_loaded_text"/>
+				<key name="share_expires_text"/>
+				<key name="sidebar_title_text"/>
+				<key name="continue_shopping_text"/>
+				<key name="print_text"/>
+				<key name="prefs_title_text"/>
+				<key name="prefs_fields_text"/>
+				<key name="prefs_tools_text"/>
+				<key name="prefs_layout_text"/>
+				<key name="prefs_reset_text"/>
+				<key name="prefs_save_text"/>
+				<key name="prefs_only_diff_text"/>
+				<key name="prefs_highlight_text"/>
+				<key name="prefs_show_empty_text"/>
+				<key name="filter_label_text"/>
+				<key name="filter_all_text"/>
+				<key name="quick_table_title_text"/>
+				<key name="menu_label_text"/>
+				<key name="myaccount_label_text"/>
+				<key name="search_add_text"/>
+				<key name="layout_grid_text"/>
+				<key name="layout_table_text"/>
+				<key name="layout_default_text"/>
+				<key name="clear_confirm_text"/>
+				<key name="need_login_text"/>
+				<key name="list_empty_text"/>
+				<key name="storage_warning_text"/>
+				<key name="share_replace_confirm_text"/>
+				<key name="view_product_text"/>
+				<key name="remove_text"/>
+				<key name="carousel_prev_text"/>
+				<key name="carousel_next_text"/>
+				<key name="carousel_hint_text"/>
+			</key>
+		</key>
+	</admin-texts>
 </wpml-config>

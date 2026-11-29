@@ -36,10 +36,10 @@ class Sanitizer {
 			case 'datepicker':
 			case 'page-select':
 			case 'daterange':
+			case 'api-key':
 				return sanitize_text_field( $value );
 			case 'url':
 				return esc_url_raw( $value );
-
 			case 'textarea':
 				return sanitize_textarea_field( $value );
 
@@ -141,10 +141,86 @@ class Sanitizer {
 					'color'      => isset( $value['color'] ) ? sanitize_text_field( $value['color'] ) : '#00000033',
 					'position'   => isset( $value['position'] ) && 'inset' === $value['position'] ? 'inset' : 'outline',
 				);
+			case 'email-builder':
+				return self::sanitize_email_builder( $value );
 			default:
 				// Fallback.
 				return sanitize_text_field( $value );
 		}
+	}
+
+	/**
+	 * Sanitize email builder JSON value.
+	 *
+	 * @param string $value Raw JSON string.
+	 * @return string Sanitized JSON.
+	 */
+	private static function sanitize_email_builder( $value ) {
+
+		if ( empty( $value ) ) {
+			return '{"blocks":[]}';
+		}
+		$value = rawurldecode( $value );
+		$data  = is_string( $value ) ? json_decode( $value, true ) : $value;
+		if ( ! is_array( $data ) || ! isset( $data['blocks'] ) || ! is_array( $data['blocks'] ) ) {
+			return '{"blocks":[]}';
+		}
+
+		$sanitized_blocks = array();
+
+		foreach ( $data['blocks'] as $block ) {
+			if ( ! isset( $block['id'] ) || ! isset( $block['type'] ) ) {
+				continue;
+			}
+
+			$sanitized_block = array(
+				'id'        => sanitize_key( $block['id'] ),
+				'type'      => sanitize_key( $block['type'] ),
+				'attrs'     => array(),
+				'row_attrs' => array(),
+			);
+
+			if ( isset( $block['attrs'] ) && is_array( $block['attrs'] ) ) {
+				foreach ( $block['attrs'] as $attr_key => $attr_val ) {
+					$attr_key = sanitize_text_field( $attr_key );
+
+					if ( is_array( $attr_val ) ) {
+						$sanitized_block['attrs'][ $attr_key ] = array_map(
+							function ( $item ) {
+								return is_numeric( $item ) ? floatval( $item ) : sanitize_text_field( $item );
+							},
+							$attr_val
+						);
+					} elseif ( 'src' === $attr_key || 'url' === $attr_key ) {
+						$sanitized_block['attrs'][ $attr_key ] = esc_url_raw( $attr_val );
+					} elseif ( 'content' === $attr_key ) {
+						$sanitized_block['attrs'][ $attr_key ] = wp_kses_post( $attr_val );
+					} else {
+						$sanitized_block['attrs'][ $attr_key ] = sanitize_text_field( $attr_val );
+					}
+				}
+			}
+
+			if ( isset( $block['row_attrs'] ) && is_array( $block['row_attrs'] ) ) {
+				foreach ( $block['row_attrs'] as $row_key => $row_val ) {
+					$row_key = sanitize_text_field( $row_key );
+
+					if ( is_array( $row_val ) ) {
+						$sanitized_sub = array();
+						foreach ( $row_val as $sub_key => $sub_val ) {
+							$sanitized_sub[ sanitize_text_field( $sub_key ) ] = sanitize_text_field( $sub_val );
+						}
+						$sanitized_block['row_attrs'][ $row_key ] = $sanitized_sub;
+					} else {
+						$sanitized_block['row_attrs'][ $row_key ] = sanitize_text_field( $row_val );
+					}
+				}
+			}
+
+			$sanitized_blocks[] = $sanitized_block;
+		}
+
+		return wp_json_encode( array( 'blocks' => $sanitized_blocks ) );
 	}
 
 	/**
@@ -199,7 +275,7 @@ class Sanitizer {
 		}
 
 		// 2. Additional fields from the 'fields' layout (skip layout-only types).
-		$layout_types = array( 'title', 'value', 'end', 'separator', 'start', 'iframe', 'column-start', 'column-end', 'columns-start', 'columns-end' );
+		$layout_types = array( 'title', 'value', 'end', 'separator', 'start', 'column-start', 'column-end', 'columns-start', 'columns-end' );
 		if ( isset( $field['fields'] ) && is_array( $field['fields'] ) ) {
 			foreach ( $field['fields'] as $key => $sub_field ) {
 				$type = isset( $sub_field['type'] ) ? $sub_field['type'] : '';
@@ -516,5 +592,16 @@ class Sanitizer {
 
 		// Fallback for security: return empty string if it doesn't match any safe CSS color pattern.
 		return '';
+	}
+
+	/**
+	 * Sanitize SVG code using enshrined/svg-sanitize library.
+	 *
+	 * @param string $value Raw SVG code.
+	 * @return false|string Sanitized SVG code or empty string if invalid.
+	 */
+	public static function sanitize_svg( string $value ) {
+		$sanitizer = new \enshrined\svgSanitize\Sanitizer();
+		return $sanitizer->sanitize( $value );
 	}
 }
