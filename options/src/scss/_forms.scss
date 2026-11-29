@@ -734,7 +734,7 @@
 			height: 32px;
 			margin: 0;
 			background-image: none !important;
-			background-color: transparent !important;
+			background-color: transparent;
 
 			.color-alpha {
 				position: relative;
@@ -896,9 +896,6 @@
 		background-image: url('../img/ajax-loader-alt.svg');
 		background-position: center;
 		background-repeat: no-repeat;
-		iframe {
-			display: none;
-		}
 	}
 
     .article-loading {

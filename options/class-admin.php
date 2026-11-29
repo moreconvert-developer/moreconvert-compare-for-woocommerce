@@ -115,7 +115,6 @@ if ( ! class_exists( 'Admin' ) ) {
 
 		/**
 		 * Enqueue admin style and js
-		 *
 		 */
 		public function enqueue_admin_js() {
 			if ( is_admin() ) {
@@ -178,7 +177,7 @@ if ( ! class_exists( 'Admin' ) ) {
 
 				wp_enqueue_script( 'mct-repeater', $this->config['assets_url'] . '/js/repeater' . $suffix . '.js', array( 'jquery' ), $this->version, true );
 
-				wp_register_script( 'mct-admin', $this->config['assets_url'] . '/js/option-scripts' . $suffix . '.js', array( 'jquery' ), $this->version, true );
+				wp_register_script( 'mct-admin', $this->config['assets_url'] . '/js/option-scripts' . $suffix . '.js', array( 'jquery', 'jquery-ui-sortable', 'jquery-ui-draggable' ), $this->version, true );
 
 				wp_register_script(
 					'mct-daterangepicker',
@@ -220,12 +219,34 @@ if ( ! class_exists( 'Admin' ) ) {
 								'last_365_days'    => __( 'Last 365 days', 'moreconvert-compare-for-woocommerce' ),
 							)
 						),
+						'email_builder'                => array(
+							'confirm_delete_block'   => __( 'Are you sure you want to remove this block?', 'moreconvert-compare-for-woocommerce' ),
+							'confirm_reset_template' => __( 'Are you sure you want to reset the email template to default?', 'moreconvert-compare-for-woocommerce' ),
+							'click_to_edit'          => __( 'Click on a block or row to edit its settings.', 'moreconvert-compare-for-woocommerce' ),
+							'block_removed'          => __( 'Block removed.', 'moreconvert-compare-for-woocommerce' ),
+							'no_settings'            => __( 'No settings available.', 'moreconvert-compare-for-woocommerce' ),
+							'reset_success'          => __( 'Template reset to default.', 'moreconvert-compare-for-woocommerce' ),
+							'ajax_failed'            => __( 'AJAX request failed. Please try again.', 'moreconvert-compare-for-woocommerce' ),
+							'drag_to_reorder'        => __( 'Drag to reorder', 'moreconvert-compare-for-woocommerce' ),
+							'delete_block_title'     => __( 'Delete block', 'moreconvert-compare-for-woocommerce' ),
+							'insert_shortcode'       => __( '-- Insert Shortcode --', 'moreconvert-compare-for-woocommerce' ),
+							'upload_button'          => __( 'Upload', 'moreconvert-compare-for-woocommerce' ),
+							'dimension_top'          => __( 'Top', 'moreconvert-compare-for-woocommerce' ),
+							'dimension_right'        => __( 'Right', 'moreconvert-compare-for-woocommerce' ),
+							'dimension_bottom'       => __( 'Bottom', 'moreconvert-compare-for-woocommerce' ),
+							'dimension_left'         => __( 'Left', 'moreconvert-compare-for-woocommerce' ),
+							'tab_content'            => __( 'Content', 'moreconvert-compare-for-woocommerce' ),
+							'tab_row_styles'         => __( 'Row Styles', 'moreconvert-compare-for-woocommerce' ),
+						),
+						'error_executing'              => __( 'Error executing request.', 'moreconvert-compare-for-woocommerce' ),
+						'ajax_network_fail'            => __( 'Ajax network failure.', 'moreconvert-compare-for-woocommerce' ),
 					)
 				);
 
 				wp_enqueue_script( 'mct-admin' );
 
 				wp_enqueue_style( 'mct-admin', $this->config['assets_url'] . '/css/option-styles' . $suffix . '.css', array(), $this->version );
+
 			}
 		}
 
@@ -524,7 +545,7 @@ if ( ! class_exists( 'Admin' ) ) {
 						foreach ( $value['tabs'] as $tab => $fields ) {
 							foreach ( $this->options['options'][ $section ]['fields'][ $tab ] as $k => $v ) {
 
-								if ( isset( $v['type'] ) && ! in_array( $v['type'], array( 'end', 'hidden-name', 'separator', 'start', 'iframe', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) && ( ! isset( $v['remove_name'] ) || false === $v['remove_name'] ) ) {
+								if ( isset( $v['type'] ) && ! in_array( $v['type'], array( 'end', 'hidden-name', 'separator', 'start', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) && ( ! isset( $v['remove_name'] ) || false === $v['remove_name'] ) ) {
 									if ( 'group-fields' === $v['type'] ) {
 										foreach ( $v['fields'] as $fk => $fv ) {
 											$section_fields[ $fk ] = $fv['default'] ?? '';
@@ -537,7 +558,7 @@ if ( ! class_exists( 'Admin' ) ) {
 						}
 					} else {
 						foreach ( $value['fields'] as $k => $v ) {
-							if ( isset( $v['type'] ) && ! in_array( $v['type'], array( 'end', 'hidden-name', 'separator', 'start', 'iframe', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) && ( ! isset( $v['remove_name'] ) || false === $v['remove_name'] ) ) {
+							if ( isset( $v['type'] ) && ! in_array( $v['type'], array( 'end', 'hidden-name', 'separator', 'start', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) && ( ! isset( $v['remove_name'] ) || false === $v['remove_name'] ) ) {
 								if ( 'group-fields' === $v['type'] ) {
 									foreach ( $v['fields'] as $fk => $fv ) {
 										$section_fields[ $fk ] = $fv['default'] ?? '';

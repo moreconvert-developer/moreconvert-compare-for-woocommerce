@@ -524,6 +524,50 @@ if ( ! class_exists( 'Fields' ) ) {
 														<?php echo isset( $sidebar['image'] ) ? wp_kses_post( '<figure>' . $sidebar['image'] . '</figure>' ) : ''; ?>
 														<?php echo isset( $sidebar['title'] ) ? wp_kses_post( '<h2 class="sidebar-title">' . $sidebar['title'] . '</h2>' ) : ''; ?>
 														<?php echo isset( $sidebar['desc'] ) ? wp_kses_post( '<p>' . $sidebar['desc'] . '</p>' ) : ''; ?>
+														<?php if ( isset( $sidebar['faq_items'] ) ) : ?>
+															<div class="mct-accordion mar-bot-20">
+																<?php
+																$items      = $sidebar['faq_items'];
+																$is_grouped = false;
+																if ( ! empty( $items ) ) {
+																	$first_key = array_key_first( $items );
+																	if ( ! is_numeric( $first_key ) ) {
+																		$is_grouped = true;
+																	}
+																}
+
+																if ( $is_grouped ) {
+																	foreach ( $items as $tab_id => $group_items ) {
+																		foreach ( $group_items as $item ) {
+																			?>
+																			<details class="mct-accordion-item" data-tab="<?php echo esc_attr( $tab_id ); ?>">
+																				<summary class="mct-accordion-header">
+																					<?php echo esc_html( $item['question'] ); ?>
+																				</summary>
+																				<div class="mct-accordion-body">
+																					<p><?php echo wp_kses_post( $item['answer'] ); ?></p>
+																				</div>
+																			</details>
+																			<?php
+																		}
+																	}
+																} else {
+																	foreach ( $items as $item ) {
+																		?>
+																		<details class="mct-accordion-item" data-tab="">
+																			<summary class="mct-accordion-header">
+																				<?php echo esc_html( $item['question'] ); ?>
+																			</summary>
+																			<div class="mct-accordion-body">
+																				<p><?php echo wp_kses_post( $item['answer'] ); ?></p>
+																			</div>
+																		</details>
+																		<?php
+																	}
+																}
+																?>
+															</div>
+														<?php endif; ?>
 														<?php echo isset( $sidebar['content'] ) ? wp_kses_post( '<div class="sidebar-content">' . $sidebar['content'] . '</div>' ) : ''; ?>
 														<?php if ( ! empty( $sidebar['button'] ) ) : ?>
 															<p>
@@ -950,18 +994,102 @@ if ( ! class_exists( 'Fields' ) ) {
 		}
 
 		/**
+		 * Render a field from a definition array with given name and value.
+		 *
+		 * @param string $name  Input name (e.g., 'digest_template[blocks][0][attrs][text]').
+		 * @param mixed  $value Current value.
+		 * @param array  $field Field definition (type, label, default, etc.).
+		 * @return void
+		 */
+		public function render_field_by_definition( $name, $value, $field ) {
+			if ( empty( $field['type'] ) ) {
+				return;
+			}
+
+			$field_template = $this->config['template_path'] . '/fields/' . sanitize_title( $field['type'] ) . '.php';
+
+			if ( ! file_exists( $field_template ) ) {
+				return;
+			}
+
+			extract( $field ); // phpcs:ignore WordPress.PHP.DontExtract
+
+			// Generate unique ID.
+			$field_id = isset( $field['id'] ) ? $field['id'] : str_replace( array( '[', ']' ), '_', $name );
+
+			$custom_attributes = array();
+			if ( ! empty( $field['custom_attributes'] ) && is_array( $field['custom_attributes'] ) ) {
+				foreach ( $field['custom_attributes'] as $attribute => $attribute_value ) {
+					$custom_attributes[] = esc_attr( $attribute ) . '="' . esc_attr( $attribute_value ) . '"';
+				}
+			}
+			$custom_attributes = implode( ' ', $custom_attributes );
+			$data              = isset( $field['data'] ) ? $this->html_data_to_string( $field['data'] ) : '';
+
+			$dependencies = '';
+			if ( isset( $field['dependencies'] ) ) {
+				$dependencies .= " data-deps='" . wp_json_encode( $field['dependencies'] ) . "'";
+			}
+
+			$class        = isset( $field['class'] ) ? $field['class'] : '';
+			$links        = $field['links'] ?? '';
+			$options_id   = $this->id;
+			$assets_url   = $this->config['assets_url'];
+			$template_dir = $this->config['template_path'];
+			$mct_fields   = $this;
+
+			// For wp-editor, we might pass extra settings.
+			if ( 'wp-editor' === $field['type'] && isset( $field['settings'] ) ) {
+				$editor_args = $field['settings'];
+				// Merge with defaults.
+				$editor_args = wp_parse_args(
+					$editor_args,
+					array(
+						'wpautop'       => true,
+						'media_buttons' => false,
+						'textarea_rows' => 10,
+						'teeny'         => false,
+						'quicktags'     => true,
+						'tinymce'       => true,
+					)
+				);
+				// Override $args for the template.
+				$args = $editor_args;
+			}
+
+			include $field_template;
+		}
+
+		/**
+		 * Render all attribute fields for a given block type.
+		 *
+		 * @param string $block_type   Block type key (e.g., 'text').
+		 * @param int    $block_index  Index of the block in the blocks array.
+		 * @param array  $attrs        Current attributes array.
+		 * @param array  $block_fields Field definitions for this block type.
+		 * @param string $base_name    Base name for fields (e.g., 'digest_template[blocks]').
+		 * @return void
+		 */
+		public function render_block_attributes( $block_type, $block_index, $attrs, $block_fields, $base_name ) {
+			foreach ( $block_fields as $field_key => $field_def ) {
+				$field_value = isset( $attrs[ $field_key ] ) ? $attrs[ $field_key ] : '';
+				$field_name  = $base_name . '[' . $block_index . '][attrs][' . $field_key . ']';
+				$this->render_field_by_definition( $field_name, $field_value, $field_def );
+			}
+		}
+
+		/**
 		 * Print table of group fields
 		 *
 		 * @param string $section_key Section key.
 		 * @param array  $fields Fields.
-		 *
 		 */
 		public function print_table_fields( $section_key, $fields ) {
 			?>
 			<table class="form-table" role="presentation">
 				<tbody>
 				<?php foreach ( $fields as $fieldkey => $field ) : ?>
-					<?php if ( isset( $field['type'] ) && ! in_array( $field['type'], array( 'end', 'separator', 'start', 'manage', 'iframe', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) ) : ?>
+					<?php if ( isset( $field['type'] ) && ! in_array( $field['type'], array( 'end', 'separator', 'start', 'manage', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) ) : ?>
 
 						<tr class="row-options row-<?php echo esc_attr( $fieldkey ); ?> <?php echo isset( $field['parent_class'] ) ? esc_attr( $field['parent_class'] ) : ''; ?>">
 						<th scope="row">
@@ -984,7 +1112,7 @@ if ( ! class_exists( 'Fields' ) ) {
 
 					<?php $this->print_field( $section_key, $fieldkey, $field ); ?>
 
-					<?php if ( isset( $field['type'] ) && ! in_array( $field['type'], array( 'end', 'separator', 'start', 'manage', 'iframe', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) ) : ?>
+					<?php if ( isset( $field['type'] ) && ! in_array( $field['type'], array( 'end', 'separator', 'start', 'manage', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) ) : ?>
 
 						</td>
 						</tr>
@@ -1002,7 +1130,6 @@ if ( ! class_exists( 'Fields' ) ) {
 		 * Print table of group wizard fields
 		 *
 		 * @param array $fields Fields.
-		 *
 		 */
 		public function print_wizard_fields( $fields ) {
 			?>
@@ -1010,7 +1137,7 @@ if ( ! class_exists( 'Fields' ) ) {
 				<tbody>
 				<?php foreach ( $fields as $fieldkey => $field ) : ?>
 
-					<?php if ( ! in_array( $field['type'], array( 'hidden', 'separator', 'end', 'start', 'manage', 'iframe', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) ) : ?>
+					<?php if ( ! in_array( $field['type'], array( 'hidden', 'separator', 'end', 'start', 'manage', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) ) : ?>
 
 						<tr class="row-options row-<?php echo esc_attr( $fieldkey ); ?> <?php echo isset( $field['parent_class'] ) ? esc_attr( $field['parent_class'] ) : ''; ?>">
 						<th scope="row">
@@ -1032,7 +1159,7 @@ if ( ! class_exists( 'Fields' ) ) {
 
 					<?php $this->print_field( $field['section'] ?? '', $fieldkey, $field ); ?>
 
-					<?php if ( ! in_array( $field['type'], array( 'hidden', 'end', 'separator', 'start', 'manage', 'iframe', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) ) : ?>
+					<?php if ( ! in_array( $field['type'], array( 'hidden', 'end', 'separator', 'start', 'manage', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) ) : ?>
 						</td>
 						</tr>
 
@@ -1043,7 +1170,6 @@ if ( ! class_exists( 'Fields' ) ) {
 			</table>
 			<?php
 		}
-
 
 		/**
 		 * Print fields

@@ -1,0 +1,19 @@
+{
+  "name": "moreconvert/moreconvert-plugin-options",
+  "type": "wordpress-plugin",
+  "description": "plugin options framework",
+  "keywords": [],
+  "homepage": "https://moreconvert.com/",
+  "license": "GPL-3.0",
+  "require": {
+    "enshrined/svg-sanitize": "^0.22.0"
+  },
+  "config": {
+    "allow-plugins": {
+      "composer/installers": true
+    },
+    "platform": {
+      "php": "8.0"
+    }
+  }
+}

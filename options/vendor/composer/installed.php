@@ -1,13 +1,13 @@
 <?php return array(
     'root' => array(
-        'name' => 'moreconvert/moreconvert-compare-for-woocommerce',
+        'name' => 'moreconvert/moreconvert-plugin-options',
         'pretty_version' => 'dev-develop',
         'version' => 'dev-develop',
-        'reference' => 'cb7a9e2dce19989c916a434ec40ef927c1ae6809',
+        'reference' => '361005f74670e01a101ea3f24beb90bb755d5139',
         'type' => 'wordpress-plugin',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
-        'dev' => true,
+        'dev' => false,
     ),
     'versions' => array(
         'enshrined/svg-sanitize' => array(
@@ -19,10 +19,10 @@
             'aliases' => array(),
             'dev_requirement' => false,
         ),
-        'moreconvert/moreconvert-compare-for-woocommerce' => array(
+        'moreconvert/moreconvert-plugin-options' => array(
             'pretty_version' => 'dev-develop',
             'version' => 'dev-develop',
-            'reference' => 'cb7a9e2dce19989c916a434ec40ef927c1ae6809',
+            'reference' => '361005f74670e01a101ea3f24beb90bb755d5139',
             'type' => 'wordpress-plugin',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

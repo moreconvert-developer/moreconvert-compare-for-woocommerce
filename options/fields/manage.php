@@ -147,7 +147,7 @@ for ( $i = 0; $i <= $field['count'] - 1; $i++ ) :
 					$col['default'] = $field['default'][ $i ][ $k ];
 				}
 				?>
-				<?php if ( ! in_array( $col['type'], array( 'end', 'separator', 'start', 'iframe', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) ) : ?>
+				<?php if ( ! in_array( $col['type'], array( 'end', 'separator', 'start', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) ) : ?>
 					<tr class="row-options  row-<?php echo esc_attr( $field_id ); ?> <?php echo isset( $col['parent_class'] ) ? esc_attr( $col['parent_class'] ) : ''; ?>">
 					<th scope="row">
 						<?php echo esc_attr( $col['label'] ); ?>
@@ -166,7 +166,7 @@ for ( $i = 0; $i <= $field['count'] - 1; $i++ ) :
 					<td>
 				<?php endif; ?>
 				<?php $mct_fields->print_field_manage( $section, $name, $i, $k, $col, $value[ $i ][ $k ] ?? '' ); ?>
-				<?php if ( ! in_array( $col['type'], array( 'end', 'separator', 'start', 'iframe', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) ) : ?>
+				<?php if ( ! in_array( $col['type'], array( 'end', 'separator', 'start', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) ) : ?>
 					</td>
 					</tr>
 				<?php endif; ?>

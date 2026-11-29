@@ -7,6 +7,7 @@
  */
 
 // phpcs:disable
+/* global tinymce */
 (function ($) {
 	$.noConflict();
 	const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
@@ -615,68 +616,102 @@
 				datepicker = $('.mct-datepicker'),
 				parentEl = $('#wpbody'),
 				opens = $('body').hasClass('rtl') ? 'left' : 'right';
-			if (datepicker) {
-				datepicker.each(function () {
-					const element = $(this);
-					element.daterangepicker({
-						singleDatePicker: true,
-						parentEl: parentEl.length > 0 ? parentEl : $('body'),
-						opens,
-					});
-				});
-			}
-			if (daterangepicker) {
-				daterangepicker.each(function () {
-					const element = $(this);
-					element.daterangepicker({
-						autoUpdateInput: false,
-						locale: {
-							applyLabel:
-								moreconvertmctAdminParams.range_datepicker
-									.applyLabel,
-							cancelLabel:
-								moreconvertmctAdminParams.range_datepicker
-									.cancelLabel,
-							customRangeLabel:
-								moreconvertmctAdminParams.range_datepicker
-									.customRangeLabel,
-						},
-						ranges: {
-							[moreconvertmctAdminParams.range_datepicker
-								.last_7_days]: [
-								moment().subtract(6, 'days'),
-								moment(),
-							],
-							[moreconvertmctAdminParams.range_datepicker
-								.last_30_days]: [
-								moment().subtract(29, 'days'),
-								moment(),
-							],
-							[moreconvertmctAdminParams.range_datepicker
-								.last_90_days]: [
-								moment().subtract(89, 'days'),
-								moment(),
-							],
-							[moreconvertmctAdminParams.range_datepicker
-								.last_365_days]: [
-								moment().subtract(364, 'days'),
-								moment(),
-							],
-						},
-						alwaysShowCalendars: true,
-						parentEl: parentEl.length > 0 ? parentEl : $('body'),
-						opens,
-					});
+
+			function setupPicker(element, isSingle) {
+				const nullable =
+					element.data('nullable') === true ||
+					element.data('nullable') === 'true';
+				const options = {
+					parentEl: parentEl.length > 0 ? parentEl : $('body'),
+					opens,
+					autoUpdateInput: !nullable,
+				};
+				if (isSingle) {
+					options.singleDatePicker = true;
+				} else {
+					options.locale = {
+						applyLabel:
+							moreconvertmctAdminParams.range_datepicker
+								.applyLabel,
+						cancelLabel:
+							moreconvertmctAdminParams.range_datepicker
+								.cancelLabel,
+						customRangeLabel:
+							moreconvertmctAdminParams.range_datepicker
+								.customRangeLabel,
+					};
+					options.ranges = {
+						[moreconvertmctAdminParams.range_datepicker
+							.last_7_days]: [
+							moment().subtract(6, 'days'),
+							moment(),
+						],
+						[moreconvertmctAdminParams.range_datepicker
+							.last_30_days]: [
+							moment().subtract(29, 'days'),
+							moment(),
+						],
+						[moreconvertmctAdminParams.range_datepicker
+							.last_90_days]: [
+							moment().subtract(89, 'days'),
+							moment(),
+						],
+						[moreconvertmctAdminParams.range_datepicker
+							.last_365_days]: [
+							moment().subtract(364, 'days'),
+							moment(),
+						],
+					};
+					options.alwaysShowCalendars = true;
+				}
+
+				element.daterangepicker(options);
+
+				if (nullable) {
 					element.on('apply.daterangepicker', function (ev, picker) {
-						$(this).val(
-							picker.startDate.format('MM/DD/YYYY') +
-								' - ' +
-								picker.endDate.format('MM/DD/YYYY')
-						);
+						if (isSingle) {
+							$(this).val(picker.startDate.format('MM/DD/YYYY'));
+						} else {
+							$(this).val(
+								picker.startDate.format('MM/DD/YYYY') +
+									' - ' +
+									picker.endDate.format('MM/DD/YYYY')
+							);
+						}
 					});
+
 					element.on('cancel.daterangepicker', function () {
 						$(this).val('');
 					});
+
+					element.on('keyup', function () {
+						if ($(this).val() === '') {
+						}
+					});
+				} else {
+					element.on('apply.daterangepicker', function (ev, picker) {
+						if (isSingle) {
+							$(this).val(picker.startDate.format('MM/DD/YYYY'));
+						} else {
+							$(this).val(
+								picker.startDate.format('MM/DD/YYYY') +
+									' - ' +
+									picker.endDate.format('MM/DD/YYYY')
+							);
+						}
+					});
+				}
+			}
+
+			if (datepicker.length) {
+				datepicker.each(function () {
+					setupPicker($(this), true);
+				});
+			}
+
+			if (daterangepicker.length) {
+				daterangepicker.each(function () {
+					setupPicker($(this), false);
 				});
 			}
 		}
@@ -1133,6 +1168,7 @@
 					.removeClass('nav-tab-active');
 				$(this).addClass('nav-tab-active');
 				$($(this).attr('href')).show();
+				filterFaqItems();
 				window.history.replaceState(
 					'',
 					'',
@@ -1274,6 +1310,1147 @@
 					.toggleClass('show-submenu');
 			}
 		});
+
+		// Action handler for generating a new API key
+		$(document).on('click', '.mct-api-key-generate', function (e) {
+			e.preventDefault();
+			const $button = $(this);
+			const $container = $button.closest('.mct-api-key-container');
+
+			const optionId = $container.data('option-id');
+			const fieldName = $container.data('field-name');
+			const sectionName = $container.data('section-name');
+			const msgGenerating = $container.data('msg-generate');
+			const msgBtnGen = $container.data('msg-btn-gen');
+			const msgSuccessGen = $container.data('msg-success-gen');
+
+			$button.text(msgGenerating).prop('disabled', true);
+
+			$.ajax({
+				url: moreconvertmctAdminParams.ajax_url,
+				type: 'POST',
+				data: {
+					action:
+						moreconvertmctAdminParams.plugin_id +
+						'_generate_api_key',
+					option_id: optionId,
+					field_name: fieldName,
+					section_name: sectionName,
+					_wpnonce: moreconvertmctAdminParams.ajax_nonce,
+				},
+				success(response) {
+					if (response.success) {
+						const apiKey = response.data.api_key;
+
+						$container
+							.find('.mct-api-key-input')
+							.val(apiKey)
+							.css('border-color', '#46b450');
+						$container.find('.mct-api-key-hidden').val(apiKey);
+
+						$button.hide();
+						$container.find('.mct-api-key-copy').show();
+						$container
+							.find('.mct-api-key-notice .mct-notice-text')
+							.text(msgSuccessGen)
+							.css('color', '#46b450');
+					} else {
+						alert(
+							response.data.message ||
+								moreconvertmctAdminParams.error_executing
+						);
+						$button.text(msgBtnGen).prop('disabled', false);
+					}
+				},
+				error() {
+					alert(moreconvertmctAdminParams.ajax_network_fail);
+					$button.text(msgBtnGen).prop('disabled', false);
+				},
+			});
+		});
+
+		// Action handler for secure text selection, clipboard copying and input masking
+		$(document).on('click', '.mct-api-key-copy', function (e) {
+			e.preventDefault();
+			const $button = $(this);
+			const $container = $button.closest('.mct-api-key-container');
+			const $input = $container.find('.mct-api-key-input');
+			const plainKey = $container.find('.mct-api-key-hidden').val();
+			const msgActive = $container.data('msg-active');
+
+			navigator.clipboard.writeText(plainKey).then(function () {
+				$button.text('Copied!').prop('disabled', true);
+
+				setTimeout(function () {
+					const masked =
+						plainKey.substring(0, 4) +
+						'*'.repeat(24) +
+						plainKey.substring(plainKey.length - 4);
+					$input.val(masked).css('border-color', '');
+
+					$button.hide().text('Copy & Hide').prop('disabled', false);
+					$container.find('.mct-api-key-revoke').show();
+					$container
+						.find('.mct-api-key-notice .mct-notice-text')
+						.text(msgActive)
+						.css('color', '#666');
+				}, 1200);
+			});
+		});
+
+		// Action handler for revoking an existing API key instance
+		$(document).on('click', '.mct-api-key-revoke', function (e) {
+			e.preventDefault();
+			const $button = $(this);
+			const $container = $button.closest('.mct-api-key-container');
+
+			const confirmMsg = $container.data('msg-confirm-revoke');
+			if (!confirm(confirmMsg)) {
+				return;
+			}
+
+			const optionId = $container.data('option-id');
+			const fieldName = $container.data('field-name');
+			const sectionName = $container.data('section-name');
+			const msgRevoking = $container.data('msg-revoking');
+			const msgBtnRevoke = $container.data('msg-btn-revoke');
+			const msgEmpty = $container.data('msg-empty');
+
+			$button.text(msgRevoking).prop('disabled', true);
+
+			$.ajax({
+				url: moreconvertmctAdminParams.ajax_url,
+				type: 'POST',
+				data: {
+					action:
+						moreconvertmctAdminParams.plugin_id + '_revoke_api_key',
+					option_id: optionId,
+					field_name: fieldName,
+					section_name: sectionName,
+					_wpnonce: moreconvertmctAdminParams.ajax_nonce,
+				},
+				success(response) {
+					if (response.success) {
+						$container.find('.mct-api-key-input').val('');
+						$container.find('.mct-api-key-hidden').val('');
+						$button
+							.hide()
+							.text(msgBtnRevoke)
+							.prop('disabled', false);
+						$container
+							.find('.mct-api-key-generate')
+							.show()
+							.prop('disabled', false);
+						$container
+							.find('.mct-api-key-notice .mct-notice-text')
+							.text(msgEmpty);
+					} else {
+						alert(
+							response.data.message ||
+								'Error executing revocation.'
+						);
+						$button.text(msgBtnRevoke).prop('disabled', false);
+					}
+				},
+				error() {
+					alert(moreconvertmctAdminParams.ajax_network_fail);
+					$button.text(msgBtnRevoke).prop('disabled', false);
+				},
+			});
+		});
+
+		$('.mct-email-builder-container').each(function () {
+			const $container = $(this);
+			const defaultRawValue =
+				$container.data('default') || '{"blocks":[]}';
+			let defaultBlocks = [];
+			const $rawValueInput = $container.find(
+				'.mct-email-builder-raw-value'
+			);
+			const $droppableArea = $container.find('.mct-eb-droppable-area');
+			const $settingsContent = $container.find(
+				'.mct-eb-settings-dynamic-content'
+			);
+
+			const schemaData = JSON.parse(
+				$container.find('.mct-eb-builder-schema').html()
+			);
+			const blockTypes = schemaData.block_types;
+			const rowFields = schemaData.row_fields;
+			const shortcodes = schemaData.shortcodes;
+
+			let savedData = { blocks: [] };
+			const rawVal = $rawValueInput.val();
+			if (rawVal) {
+				try {
+					const decoded = decodeURIComponent(rawVal);
+					savedData = JSON.parse(decoded);
+					if (!savedData.blocks) {
+						savedData.blocks = [];
+					}
+				} catch (e) {
+					console.warn('Failed to parse raw value:', e);
+					savedData = { blocks: [] };
+				}
+			}
+
+			try {
+				const decodedDefault = decodeURIComponent(defaultRawValue);
+				const parsedDefault = JSON.parse(decodedDefault);
+				if (parsedDefault && parsedDefault.blocks) {
+					defaultBlocks = parsedDefault.blocks;
+				}
+			} catch (e) {
+				console.warn('Failed to parse default value:', e);
+				defaultBlocks = [];
+			}
+
+			function resetToDefault() {
+				$droppableArea.empty();
+
+				if (Array.isArray(defaultBlocks) && defaultBlocks.length > 0) {
+					defaultBlocks.forEach(function (blockData) {
+						$droppableArea.append(createRowDOMElement(blockData));
+					});
+				}
+
+				updateMasterJsonInputValue();
+
+				$settingsContent.html(
+					'<p class="mct-no-selected-block-notice">' +
+						moreconvertmctAdminParams.email_builder.click_to_edit +
+						'</p>'
+				);
+
+				$droppableArea
+					.find('.mct-eb-preview-row')
+					.removeClass('mct-eb-row-active');
+			}
+
+			$(document).on('click', '.mct-eb-test-email', function (e) {
+				e.preventDefault();
+
+				const $btn = $(this);
+
+				if ($btn.prop('disabled')) {
+					return;
+				}
+
+				$btn.prop('disabled', true);
+				$btn.addClass('loading');
+
+				const action = $btn.data('action');
+
+				$.ajax({
+					url: moreconvertmctAdminParams.ajax_url,
+					type: 'POST',
+					dataType: 'json',
+					data: {
+						action,
+						_wpnonce: moreconvertmctAdminParams.ajax_nonce,
+					},
+					success(response) {
+						if (response.success) {
+							showSnack(response.data.message, 'success');
+						} else {
+							showSnack(response.data.message, 'error');
+						}
+					},
+					error() {
+						showSnack(
+							moreconvertmctAdminParams.email_builder.ajax_failed,
+							'error'
+						);
+					},
+					complete() {
+						$btn.prop('disabled', false);
+						$btn.removeClass('loading');
+					},
+				});
+			});
+
+			$container.find('.mct-eb-reset-default').on('click', function (e) {
+				e.preventDefault();
+				if (
+					confirm(
+						moreconvertmctAdminParams.email_builder
+							.confirm_reset_template
+					)
+				) {
+					resetToDefault();
+					showSnack(
+						moreconvertmctAdminParams.email_builder.reset_success,
+						'success'
+					);
+				}
+			});
+
+			renderInitialBlocks(savedData.blocks);
+
+			$droppableArea.sortable({
+				handle: '.mct-eb-row-move-handle',
+				placeholder: 'mct-eb-row-placeholder',
+				axis: 'y',
+				update: updateMasterJsonInputValue,
+			});
+
+			$container
+				.find('.mct-eb-draggable-block')
+				.on('click', function (e) {
+					e.preventDefault();
+					const blockType = $(this).data('type');
+					if (!blockType || !blockTypes[blockType]) {
+						return;
+					}
+					const newBlock = generateDefaultBlockObject(blockType);
+					const $rowElement = createRowDOMElement(newBlock);
+					$droppableArea.append($rowElement);
+					updateMasterJsonInputValue();
+					$rowElement.trigger('click');
+				});
+
+			function generateDefaultBlockObject(type) {
+				const attrs = {};
+				if (blockTypes[type].fields) {
+					Object.keys(blockTypes[type].fields).forEach(function (k) {
+						attrs[k] =
+							blockTypes[type].fields[k].default !== undefined
+								? blockTypes[type].fields[k].default
+								: '';
+					});
+				}
+				const rowAttrs = {};
+				Object.keys(rowFields).forEach(function (k) {
+					rowAttrs[k] =
+						rowFields[k].default !== undefined
+							? rowFields[k].default
+							: '';
+				});
+				return {
+					id: 'mct_b_' + Math.random().toString(36).substr(2, 9),
+					type,
+					attrs,
+					row_attrs: rowAttrs,
+				};
+			}
+
+			function renderInitialBlocks(blocks) {
+				$droppableArea.empty();
+				if (Array.isArray(blocks)) {
+					blocks.forEach(function (blockData) {
+						$droppableArea.append(createRowDOMElement(blockData));
+					});
+				}
+			}
+
+			function createRowDOMElement(blockData) {
+				const $row = $('<div class="mct-eb-preview-row" />')
+					.attr('data-id', blockData.id)
+					.attr('data-type', blockData.type)
+					.data('block-data', blockData);
+
+				const $actions = $('<div class="mct-eb-row-actions-bar" />');
+				const $moveHandle = $(
+					'<span class="mct-eb-row-move-handle dashicons dashicons-move" title="' +
+						moreconvertmctAdminParams.email_builder
+							.drag_to_reorder +
+						'" />'
+				);
+				const $deleteBtn = $(
+					'<span class="mct-eb-row-delete-btn dashicons dashicons-trash" title="' +
+						moreconvertmctAdminParams.email_builder
+							.delete_block_title +
+						'" />'
+				);
+				$actions.append($moveHandle).append($deleteBtn);
+				$row.append($actions);
+
+				const $contentContainer = $(
+					'<div class="mct-eb-row-content-view" />'
+				);
+				$contentContainer.html(
+					'<div class="mct-eb-live-html-render"></div>'
+				);
+				$row.append($contentContainer);
+
+				applyLiveVisualStyles($row, blockData);
+
+				$deleteBtn.on('click', function (e) {
+					e.stopPropagation();
+					if (
+						confirm(
+							moreconvertmctAdminParams.email_builder
+								.confirm_delete_block
+						)
+					) {
+						$row.find('.mct-eb-ui-textarea').each(function () {
+							const id = $(this).attr('id');
+							if (id && tinymce && tinymce.get(id)) {
+								tinymce.get(id).remove();
+							}
+						});
+						$row.remove();
+						$settingsContent.html(
+							'<p class="mct-no-selected-block-notice">' +
+								moreconvertmctAdminParams.email_builder
+									.block_removed +
+								'</p>'
+						);
+						updateMasterJsonInputValue();
+					}
+				});
+
+				$row.on('click', function (e) {
+					e.stopPropagation();
+					$droppableArea
+						.find('.mct-eb-preview-row')
+						.removeClass('mct-eb-row-active');
+					$row.addClass('mct-eb-row-active');
+					generateSettingsFormPanel($row);
+				});
+
+				return $row;
+			}
+
+			function applyLiveVisualStyles($row, data) {
+				const $renderBox = $row.find('.mct-eb-live-html-render');
+
+				if (data.row_attrs) {
+					const padding = data.row_attrs.blockPadding || {
+						top: '10',
+						right: '20',
+						bottom: '10',
+						left: '20',
+						unit: 'px',
+					};
+					$row.css({
+						backgroundColor:
+							data.row_attrs.blockBgColor || 'transparent',
+						padding:
+							(padding.top || '10') +
+							padding.unit +
+							' ' +
+							(padding.right || '20') +
+							padding.unit +
+							' ' +
+							(padding.bottom || '10') +
+							padding.unit +
+							' ' +
+							(padding.left || '20') +
+							padding.unit +
+							' ',
+					});
+				}
+
+				if (data.type === 'text') {
+					$renderBox.html(
+						'<div style="color:' +
+							(data.attrs.textColor || '#333333') +
+							'; min-height:20px;">' +
+							(data.attrs.content || 'Your text here') +
+							'</div>'
+					);
+					if (data.attrs.blockBgColor) {
+						$row.css('background-color', data.attrs.blockBgColor);
+					}
+				} else if (data.type === 'button') {
+					const align = data.attrs.align || 'center';
+					const p = data.attrs.padding || {
+						top: '10',
+						right: '20',
+						bottom: '10',
+						left: '20',
+						unit: 'px',
+					};
+					$renderBox.html(
+						'<div style="text-align:' +
+							align +
+							'; width:100%;">' +
+							'<button style="border:none; cursor:pointer; border-radius:4px;' +
+							'color:' +
+							(data.attrs.textColor || '#ffffff') +
+							';' +
+							'background-color:' +
+							(data.attrs.bgColor || '#212121') +
+							';' +
+							'width:' +
+							(data.attrs.width
+								? data.attrs.width.size + data.attrs.width.unit
+								: '50%') +
+							';' +
+							'padding:' +
+							(p.top || '10') +
+							p.unit +
+							' ' +
+							(p.right || '20') +
+							p.unit +
+							' ' +
+							(p.bottom || '10') +
+							p.unit +
+							' ' +
+							(p.left || '20') +
+							p.unit +
+							';">' +
+							(data.attrs.text || 'Click Here') +
+							'</button></div>'
+					);
+				} else if (data.type === 'image') {
+					const src = data.attrs.src;
+					$renderBox.html(
+						'<div style="text-align:' +
+							(data.attrs.align || 'center') +
+							';">' +
+							'<img src="' +
+							src +
+							'" style="width:' +
+							(data.attrs.width
+								? data.attrs.width.size + data.attrs.width.unit
+								: '100%') +
+							'; height:auto;" />' +
+							'</div>'
+					);
+				} else if (data.type === 'divider') {
+					$renderBox.html(
+						'<hr style="border:none; border-top:2px solid #ccd0d4; margin:10px 0; width:100%;" />'
+					);
+				}
+			}
+
+			function generateSettingsFormPanel($row) {
+				const currentData = $row.data('block-data');
+
+				$settingsContent.find('.mct-eb-ui-textarea').each(function () {
+					const id = $(this).attr('id');
+					if (id && tinymce && tinymce.get(id)) {
+						tinymce.get(id).remove();
+					}
+				});
+				$settingsContent.empty();
+
+				const $tabsHeader = $(
+					'<div class="mct-eb-tabs-header"><span class="mct-eb-tab-nav-item active" data-pane="mct-pane-content">' +
+						moreconvertmctAdminParams.email_builder.tab_content +
+						'</span><span class="mct-eb-tab-nav-item" data-pane="mct-pane-row">' +
+						moreconvertmctAdminParams.email_builder.tab_row_styles +
+						'</span></div>'
+				);
+				const $tabsContent = $(
+					'<div class="mct-eb-tabs-content-holder" />'
+				);
+				const $contentPane = $(
+					'<div class="mct-eb-pane-item active" id="mct-pane-content" />'
+				);
+				const $rowPane = $(
+					'<div class="mct-eb-pane-item" id="mct-pane-row" />'
+				);
+
+				if (
+					blockTypes[currentData.type] &&
+					blockTypes[currentData.type].fields
+				) {
+					const fields = blockTypes[currentData.type].fields;
+					Object.keys(fields).forEach(function (fieldKey) {
+						$contentPane.append(
+							buildControlDOM(
+								fieldKey,
+								fields[fieldKey],
+								currentData.attrs[fieldKey],
+								'block',
+								$row
+							)
+						);
+					});
+				} else {
+					$contentPane.append(
+						'<p class="mct-eb-empty-fields">' +
+							moreconvertmctAdminParams.email_builder
+								.no_settings +
+							'</p>'
+					);
+				}
+
+				Object.keys(rowFields).forEach(function (fieldKey) {
+					$rowPane.append(
+						buildControlDOM(
+							fieldKey,
+							rowFields[fieldKey],
+							currentData.row_attrs[fieldKey],
+							'row',
+							$row
+						)
+					);
+				});
+
+				$tabsContent.append($contentPane).append($rowPane);
+				$settingsContent.append($tabsHeader).append($tabsContent);
+
+				$tabsHeader
+					.find('.mct-eb-tab-nav-item')
+					.on('click', function () {
+						$tabsHeader
+							.find('.mct-eb-tab-nav-item')
+							.removeClass('active');
+						$(this).addClass('active');
+						$tabsContent
+							.find('.mct-eb-pane-item')
+							.removeClass('active');
+						$('#' + $(this).data('pane')).addClass('active');
+					});
+
+				if ($.fn.wpColorPicker) {
+					$settingsContent
+						.find('.mct-eb-color-picker-element')
+						.wpColorPicker({
+							change(event, ui) {
+								const $el = $(this);
+								setTimeout(function () {
+									$el.val(ui.color.toString()).trigger(
+										'change'
+									);
+								}, 20);
+							},
+						});
+				}
+			}
+
+			function buildControlDOM(key, config, val, mode, $row) {
+				const $fieldWrapper = $(
+					'<div class="mct-eb-control-row-group" />'
+				);
+				$fieldWrapper.append(
+					'<label class="mct-eb-field-label">' +
+						config.label +
+						'</label>'
+				);
+				let $input = null;
+
+				if (config.type === 'color') {
+					$input = $(
+						'<input type="text" class="mct-eb-color-picker-element" />'
+					).val(val || '');
+					$fieldWrapper.append($input);
+				} else if (config.type === 'select') {
+					$input = $('<select class="mct-eb-ui-select" />');
+					if (config.options) {
+						Object.keys(config.options).forEach(function (oKey) {
+							const $o = $('<option />')
+								.val(oKey)
+								.text(config.options[oKey]);
+							if (oKey === val) {
+								$o.prop('selected', true);
+							}
+							$input.append($o);
+						});
+					}
+					$fieldWrapper.append($input);
+				} else if (config.type === 'textarea') {
+					const $editorContainer = $(
+						'<div class="mct-eb-editor-mimic-box" />'
+					);
+					if (shortcodes && shortcodes.length > 0) {
+						const $injector = $(
+							'<select class="mct-eb-shortcode-injector-select"><option value="">' +
+								moreconvertmctAdminParams.email_builder
+									.insert_shortcode +
+								'</option></select>'
+						);
+						shortcodes.forEach(function (sc) {
+							$injector.append(
+								$('<option />').val(sc.value).text(sc.text)
+							);
+						});
+						$editorContainer.append($injector);
+						$injector.on('change', function () {
+							const textToInsert = $(this).val();
+							if (textToInsert) {
+								const oldVal = $txtArea.val();
+								$txtArea
+									.val(oldVal + textToInsert)
+									.trigger('change');
+								$(this).val('');
+							}
+						});
+					}
+					const $txtArea = $(
+						'<textarea rows="5" class="mct-eb-ui-textarea" />'
+					).val(val || '');
+					$editorContainer.append($txtArea);
+					$fieldWrapper.append($editorContainer);
+					$input = $txtArea;
+					$txtArea.on('input change', function () {
+						const content = $(this).val();
+						updateBlockData($row, key, content, mode);
+					});
+				} else if (config.type === 'wp-editor') {
+					const $editorContainer = $(
+						'<div class="mct-eb-editor-mimic-box" />'
+					);
+					if (shortcodes && shortcodes.length > 0) {
+						const $injector = $(
+							'<select class="mct-eb-shortcode-injector-select"><option value="">' +
+								moreconvertmctAdminParams.email_builder
+									.insert_shortcode +
+								'</option></select>'
+						);
+						shortcodes.forEach(function (sc) {
+							$injector.append(
+								$('<option />').val(sc.value).text(sc.text)
+							);
+						});
+						$editorContainer.append($injector);
+						$injector.on('change', function () {
+							const textToInsert = $(this).val();
+							if (textToInsert) {
+								const editor = tinymce.get(editorId);
+								if (editor) {
+									editor.execCommand(
+										'mceInsertContent',
+										false,
+										textToInsert
+									);
+								} else {
+									const oldVal = $txtArea.val();
+									$txtArea
+										.val(oldVal + textToInsert)
+										.trigger('change');
+								}
+								$(this).val('');
+							}
+						});
+					}
+					const editorId =
+						'mct_eb_editor_' +
+						Math.random().toString(36).substr(2, 9);
+					const $txtArea = $(
+						'<textarea id="' +
+							editorId +
+							'" rows="5" class="mct-eb-ui-textarea" />'
+					).val(val || '');
+					$editorContainer.append($txtArea);
+					$fieldWrapper.append($editorContainer);
+					$input = $txtArea;
+
+					setTimeout(function () {
+						if (
+							typeof wp !== 'undefined' &&
+							wp.editor &&
+							wp.editor.initialize
+						) {
+							if (tinymce && tinymce.get(editorId)) {
+								tinymce.get(editorId).remove();
+							}
+							wp.editor.initialize(editorId, {
+								tinymce: {
+									wpautop: true,
+									plugins:
+										'lists,paste,wordpress,wplink,textcolor',
+									toolbar1:
+										'bold italic underline | alignleft aligncenter alignright alignjustify | forecolor backcolor | bullist numlist | link  | removeformat',
+									height: 200,
+								},
+								quicktags: true,
+								mediaButtons: false,
+							});
+							const editor = tinymce.get(editorId);
+							if (editor) {
+								editor.on('change keyup', function () {
+									const content = editor.getContent();
+									$txtArea.val(content).trigger('change');
+								});
+							}
+						}
+					}, 100);
+					$txtArea.on('change', function () {
+						const content = $(this).val();
+						updateBlockData($row, key, content, mode);
+					});
+				} else if (config.type === 'upload-image') {
+					const $uploadLayout = $(
+						'<div class="mct-eb-uploader-flex" />'
+					);
+					const $urlTxt = $(
+						'<input type="text" class="mct-eb-image-url-input" />'
+					).val(val || '');
+					const $btn = $(
+						'<button type="button" class="button button-secondary">' +
+							moreconvertmctAdminParams.email_builder
+								.upload_button +
+							'</button>'
+					);
+					$uploadLayout.append($urlTxt).append($btn);
+					$fieldWrapper.append($uploadLayout);
+					$input = $urlTxt;
+					$btn.on('click', function (e) {
+						e.preventDefault();
+						if (wp.media) {
+							const frame = wp.media({
+								title: 'Select Image',
+								multiple: false,
+							});
+							frame.on('select', function () {
+								const imgUrl = frame
+									.state()
+									.get('selection')
+									.first()
+									.toJSON().url;
+								$urlTxt.val(imgUrl).trigger('change');
+							});
+							frame.open();
+						}
+					});
+				} else if (config.type === 'slider-unit') {
+					const currentSize =
+						(val && val.size) ||
+						(config.default && config.default.size) ||
+						'50';
+					const currentUnit =
+						(val && val.unit) ||
+						(config.default && config.default.unit) ||
+						'%';
+					const units = config.units || ['%'];
+
+					const defaultMin =
+						config.min !== undefined ? config.min : 0;
+					const defaultMax =
+						config.max !== undefined ? config.max : 100;
+					const defaultStep =
+						config.step !== undefined ? config.step : 1;
+
+					const $sliderWrapper = $(
+						'<div class="mct-eb-slider-unit-flex" style="display:flex;align-items:center;gap:10px;" />'
+					);
+					const $inputRange = $(
+						'<input type="range" class="mct-eb-ui-range" />'
+					)
+						.attr({
+							min: currentUnit === '%' ? 0 : defaultMin,
+							max: currentUnit === '%' ? 100 : defaultMax,
+							step: currentUnit === '%' ? 1 : defaultStep,
+						})
+						.val(currentSize);
+
+					const $indicator = $(
+						'<span class="mct-eb-range-num-indicator" style="min-width:40px;">' +
+							currentSize +
+							'</span>'
+					);
+
+					const $unitSelect = $(
+						'<select class="mct-eb-unit-select" style="width:60px;" />'
+					);
+					units.forEach(function (unit) {
+						$unitSelect.append(
+							$('<option />').val(unit).text(unit)
+						);
+					});
+					$unitSelect.val(currentUnit);
+
+					$sliderWrapper
+						.append($inputRange)
+						.append($indicator)
+						.append($unitSelect);
+					$fieldWrapper.append($sliderWrapper);
+					$input = $inputRange;
+
+					function updateRangeLimits(unit) {
+						let min, max, step;
+						if (unit === '%') {
+							min = 0;
+							max = 100;
+							step = 1;
+						} else {
+							min = config.min !== undefined ? config.min : 0;
+							max = config.max !== undefined ? config.max : 100;
+							step = config.step !== undefined ? config.step : 1;
+						}
+						$inputRange.attr({ min, max, step });
+						const currentVal = parseFloat($inputRange.val());
+						if (currentVal < min) {
+							$inputRange.val(min);
+						}
+						if (currentVal > max) {
+							$inputRange.val(max);
+						}
+						$indicator.text($inputRange.val());
+					}
+
+					function updateSliderData() {
+						const size = $inputRange.val();
+						const unit = $unitSelect.val();
+						$indicator.text(size);
+
+						const updatedStore = $row.data('block-data');
+						const newVal = { size, unit };
+						if (mode === 'block') {
+							updatedStore.attrs[key] = newVal;
+						} else {
+							updatedStore.row_attrs[key] = newVal;
+						}
+						$row.data('block-data', updatedStore);
+						applyLiveVisualStyles($row, updatedStore);
+						updateMasterJsonInputValue();
+					}
+
+					$inputRange.on('input change', updateSliderData);
+					$unitSelect.on('change', function () {
+						const newUnit = $(this).val();
+						updateRangeLimits(newUnit);
+						updateSliderData();
+					});
+					updateRangeLimits(currentUnit);
+				} else if (config.type === 'dimensions') {
+					let dims = {
+						top: '',
+						right: '',
+						bottom: '',
+						left: '',
+						unit: 'px',
+						is_linked: '1',
+					};
+					if (typeof val === 'object' && val !== null) {
+						dims = $.extend({}, dims, val);
+					} else if (typeof val === 'string' && val !== '') {
+						dims.top = val;
+						dims.right = val;
+						dims.bottom = val;
+						dims.left = val;
+					}
+					const units = config.units || ['px', 'em', 'rem', '%'];
+					const isLinked = dims.is_linked === '1';
+
+					const $wrapper = $(
+						'<div class="mct-dimensions-fields-wrapper d-inline-flex" />'
+					);
+					const directions = ['top', 'right', 'bottom', 'left'];
+					const labels = {
+						top: moreconvertmctAdminParams.email_builder
+							.dimension_top,
+						right: moreconvertmctAdminParams.email_builder
+							.dimension_right,
+						bottom: moreconvertmctAdminParams.email_builder
+							.dimension_bottom,
+						left: moreconvertmctAdminParams.email_builder
+							.dimension_left,
+					};
+					directions.forEach(function (dir) {
+						const $cell = $(
+							'<div class="mct-dimension-input-item text-center" />'
+						);
+						const $inputDimension = $(
+							'<input type="number" class="mct-dimension-field mct-dimension-' +
+								dir +
+								' regular-text" style="width:100%;" />'
+						).attr({
+							value: dims[dir] || '',
+							placeholder: '-',
+							autocomplete: 'off',
+						});
+						$cell.append($inputDimension);
+						$cell.append(
+							'<span class="mct-dimension-label" style="display:block;font-size:11px;color:#777;margin-top:3px;">' +
+								labels[dir] +
+								'</span>'
+						);
+						$wrapper.append($cell);
+					});
+
+					const $linkWrapper = $(
+						'<div class="mct-dimension-link-action" />'
+					);
+					const $linkBtn = $(
+						'<button type="button" class="mct-dimension-link-btn button f-center d-inline-flex ' +
+							(isLinked ? 'is-linked' : '') +
+							'" style="padding:0 8px;" />'
+					).html(
+						'<span class="dashicons dashicons-' +
+							(isLinked ? 'admin-links' : 'editor-unlink') +
+							'"></span>'
+					);
+					const $linkHidden = $(
+						'<input type="hidden" class="mct-dimension-linked-status" />'
+					).val(isLinked ? '1' : '0');
+					$linkWrapper.append($linkBtn).append($linkHidden);
+					$wrapper.append($linkWrapper);
+
+					const $unitWrapper = $(
+						'<div class="mct-dimension-unit-selector" />'
+					);
+					const $unitSelect = $(
+						'<select class="mct-dimension-unit-select" style="width:60px;" />'
+					);
+					units.forEach(function (unit) {
+						$unitSelect.append(
+							'<option value="' +
+								unit +
+								'" ' +
+								(dims.unit === unit ? 'selected' : '') +
+								'>' +
+								unit +
+								'</option>'
+						);
+					});
+					$unitWrapper.append($unitSelect);
+					$wrapper.append($unitWrapper);
+					$fieldWrapper.append($wrapper);
+
+					if (isLinked) {
+						const topVal = $wrapper
+							.find('.mct-dimension-top')
+							.val();
+						$wrapper.find('.mct-dimension-field').val(topVal);
+					}
+
+					function updateBlockDimensions() {
+						const updatedStore = $row.data('block-data');
+						const dimsObj = {
+							top:
+								$wrapper.find('.mct-dimension-top').val() || '',
+							right:
+								$wrapper.find('.mct-dimension-right').val() ||
+								'',
+							bottom:
+								$wrapper.find('.mct-dimension-bottom').val() ||
+								'',
+							left:
+								$wrapper.find('.mct-dimension-left').val() ||
+								'',
+							unit:
+								$wrapper
+									.find('.mct-dimension-unit-select')
+									.val() || 'px',
+							is_linked:
+								$wrapper
+									.find('.mct-dimension-linked-status')
+									.val() || '0',
+						};
+						if (mode === 'block') {
+							updatedStore.attrs[key] = dimsObj;
+						} else {
+							updatedStore.row_attrs[key] = dimsObj;
+						}
+						$row.data('block-data', updatedStore);
+						applyLiveVisualStyles($row, updatedStore);
+						updateMasterJsonInputValue();
+					}
+
+					$wrapper.on('input', '.mct-dimension-field', function () {
+						const $currentInput = $(this);
+						const isLinkedNow =
+							$wrapper
+								.find('.mct-dimension-linked-status')
+								.val() === '1';
+						if (isLinkedNow) {
+							$wrapper
+								.find('.mct-dimension-field')
+								.val($currentInput.val());
+						}
+						updateBlockDimensions();
+					});
+					$wrapper.on(
+						'change',
+						'.mct-dimension-unit-select',
+						updateBlockDimensions
+					);
+					$wrapper.on(
+						'click',
+						'.mct-dimension-link-btn',
+						function (e) {
+							e.stopPropagation();
+							e.preventDefault();
+							const $btn = $(this);
+							const $hidden = $wrapper.find(
+								'.mct-dimension-linked-status'
+							);
+							if ($btn.hasClass('is-linked')) {
+								$btn.removeClass('is-linked');
+								$btn.find('.dashicons')
+									.removeClass('dashicons-admin-links')
+									.addClass('dashicons-editor-unlink');
+								$hidden.val('0');
+							} else {
+								$btn.addClass('is-linked');
+								$btn.find('.dashicons')
+									.removeClass('dashicons-editor-unlink')
+									.addClass('dashicons-admin-links');
+								$hidden.val('1');
+								const topVal = $wrapper
+									.find('.mct-dimension-top')
+									.val();
+								$wrapper
+									.find('.mct-dimension-field')
+									.val(topVal);
+							}
+							setTimeout(updateBlockDimensions, 50);
+						}
+					);
+				} else {
+					// fallback
+					$input = $(
+						'<input type="text" class="regular-text" />'
+					).val(val || '');
+					$fieldWrapper.append($input);
+				}
+
+				if (
+					$input &&
+					config.type !== 'dimensions' &&
+					config.type !== 'slider-unit'
+				) {
+					$input.on('change keyup input', function () {
+						const currentVal = $(this).val();
+						updateBlockData($row, key, currentVal, mode);
+					});
+				}
+
+				return $fieldWrapper;
+			}
+
+			function updateMasterJsonInputValue() {
+				const schemaExportArray = [];
+				$droppableArea.find('.mct-eb-preview-row').each(function () {
+					const data = $(this).data('block-data');
+					if (data) {
+						schemaExportArray.push(data);
+					}
+				});
+				const resultObject = { blocks: schemaExportArray };
+				$rawValueInput.val(
+					encodeURIComponent(JSON.stringify(resultObject))
+				);
+			}
+
+			function updateBlockData($row, key, value, mode) {
+				const updatedStore = $row.data('block-data');
+				if (mode === 'block') {
+					updatedStore.attrs[key] = value;
+				} else {
+					updatedStore.row_attrs[key] = value;
+				}
+				$row.data('block-data', updatedStore);
+				applyLiveVisualStyles($row, updatedStore);
+				updateMasterJsonInputValue();
+			}
+		});
+
+		function filterFaqItems() {
+			const $activeTab = $('.mct-tabs a.nav-tab-active');
+			let activeTabId = '';
+
+			if ($activeTab.length) {
+				activeTabId = $activeTab.attr('href').replace('#', '');
+			}
+
+			$('.mct-accordion-item').each(function () {
+				const $item = $(this);
+				const itemTab = $item.data('tab');
+
+				if (!itemTab || !activeTabId || itemTab === activeTabId) {
+					$item.show();
+				} else {
+					$item.hide();
+				}
+			});
+		}
 
 		function updateURLParameter(url, param, paramVal) {
 			let newAdditionalURL = '';
@@ -1572,6 +2749,7 @@
 		initWizard();
 		initValidate();
 		initSticky();
+		filterFaqItems();
 
 		$(window).on('resize', function () {
 			if ($('.mct-sidebar').length > 0) {

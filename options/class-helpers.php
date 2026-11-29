@@ -33,7 +33,7 @@ class Helpers {
 			if ( isset( $value['tabs'] ) ) {
 				foreach ( $value['tabs'] as $tab => $fields ) {
 					foreach ( $options[ $section ]['fields'][ $tab ] as $k => $v ) {
-						if ( isset( $v['type'] ) && ! in_array( $v['type'], array( 'end', 'separator', 'hidden-name', 'start', 'iframe', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) && ( ! isset( $v['remove_name'] ) || false === $v['remove_name'] ) ) {
+						if ( isset( $v['type'] ) && ! in_array( $v['type'], array( 'end', 'separator', 'hidden-name', 'start', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) && ( ! isset( $v['remove_name'] ) || false === $v['remove_name'] ) ) {
 							if ( 'group-fields' === $v['type'] ) {
 								foreach ( $v['fields'] as $fk => $fv ) {
 									$section_fields[] = $fk;
@@ -46,7 +46,7 @@ class Helpers {
 				}
 			} else {
 				foreach ( $value['fields'] as $k => $v ) {
-					if ( isset( $v['type'] ) && ! in_array( $v['type'], array( 'end', 'separator', 'hidden-name', 'start', 'iframe', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) && ( ! isset( $v['remove_name'] ) || false === $v['remove_name'] ) ) {
+					if ( isset( $v['type'] ) && ! in_array( $v['type'], array( 'end', 'separator', 'hidden-name', 'start', 'column-start', 'column-end', 'columns-start', 'columns-end' ), true ) && ( ! isset( $v['remove_name'] ) || false === $v['remove_name'] ) ) {
 						if ( 'group-fields' === $v['type'] ) {
 							foreach ( $v['fields'] as $fk => $fv ) {
 								$section_fields[] = $fk;
@@ -99,6 +99,160 @@ class Helpers {
 		return false;
 	}
 
+	/**
+	 * Render Email Builder content with placeholder replacement.
+	 *
+	 * @param string|array $builder_json The saved builder data.
+	 * @param array        $replacements Shortcode replacements.
+	 * @return string
+	 */
+	public static function render_builder_content( $builder_json, $replacements = array() ) {
+		if ( is_string( $builder_json ) ) {
+			$blocks_data = json_decode( $builder_json, true );
+		} else {
+			$blocks_data = $builder_json;
+		}
+
+		$html = '';
+
+		foreach ( $blocks_data['blocks'] as $block ) {
+			$html .= self::render_single_builder_block( $block, $replacements );
+		}
+
+		return $html;
+	}
+
+	/**
+	 * Render a single block from the email builder.
+	 *
+	 * @param array $block Single block.
+	 * @param array $replacements Placeholders.
+	 * @return string
+	 */
+	protected static function render_single_builder_block( $block, $replacements ) {
+		$type  = $block['type'] ?? '';
+		$attrs = $block['attrs'] ?? array();
+		$row   = $block['row_attrs'] ?? array();
+
+		// Row styles.
+		$style = '';
+		if ( ! empty( $row['blockBgColor'] ) ) {
+			$style .= 'background-color:' . esc_attr( $row['blockBgColor'] ) . ';';
+		}
+		if ( ! empty( $row['blockPadding'] ) ) {
+			$p      = $row['blockPadding'];
+			$unit   = isset( $p['unit'] ) ? $p['unit'] : 'px';
+			$top    = isset( $p['top'] ) ? (float) $p['top'] : 10;
+			$right  = isset( $p['right'] ) ? (float) $p['right'] : 20;
+			$bottom = isset( $p['bottom'] ) ? (float) $p['bottom'] : 10;
+			$left   = isset( $p['left'] ) ? (float) $p['left'] : 20;
+			$style .= 'padding:' . $top . $unit . ' ' . $right . $unit . ' ' . $bottom . $unit . ' ' . $left . $unit . ';';
+		}
+
+		$html = '<table width="100%" cellpadding="0" cellspacing="0" role="presentation" ><tr><td style="' . $style . '">';
+
+		switch ( $type ) {
+			case 'text':
+				$content = self::replace_placeholders( $attrs['content'] ?? '', $replacements );
+				$color   = $attrs['textColor'] ?? '#333333';
+				$html   .= '<div style="color:' . esc_attr( $color ) . '; line-height:1.6; font-size:16px;">';
+				$html   .= wp_kses_post( $content );
+				$html   .= '</div>';
+				break;
+
+			case 'button':
+				$text  = self::replace_placeholders( $attrs['text'] ?? __( 'View Messages', 'moreconvert-compare-for-woocommerce' ), $replacements );
+				$url   = $attrs['url'] ?? home_url( '/messages' );
+				$bg    = $attrs['bgColor'] ?? '#2271b1';
+				$color = $attrs['textColor'] ?? '#ffffff';
+				$align = $attrs['align'] ?? 'center';
+
+				// Width.
+				$width_style = '';
+				if ( isset( $attrs['width'] ) && is_array( $attrs['width'] ) ) {
+					$w_size      = $attrs['width']['size'] ?? '50';
+					$w_unit      = $attrs['width']['unit'] ?? '%';
+					$width_style = 'width:' . $w_size . $w_unit . ';';
+				}
+
+				// Padding (dimensions).
+				$padding_style = '';
+				if ( isset( $attrs['padding'] ) && is_array( $attrs['padding'] ) ) {
+					$p             = $attrs['padding'];
+					$unit          = isset( $p['unit'] ) ? $p['unit'] : 'px';
+					$top           = isset( $p['top'] ) ? (float) $p['top'] : 10;
+					$right         = isset( $p['right'] ) ? (float) $p['right'] : 20;
+					$bottom        = isset( $p['bottom'] ) ? (float) $p['bottom'] : 10;
+					$left          = isset( $p['left'] ) ? (float) $p['left'] : 20;
+					$padding_style = 'padding:' . $top . $unit . ' ' . $right . $unit . ' ' . $bottom . $unit . ' ' . $left . $unit . ';';
+				}
+
+				$html .= '<table align="' . esc_attr( $align ) . '" cellpadding="0" cellspacing="0"><tr><td>';
+				$html .= '<a href="' . esc_url( $url ) . '" style="background-color:' . esc_attr( $bg ) . '; color:' . esc_attr( $color ) . '; text-decoration:none; border-radius:4px; font-weight:600; display:inline-block; ' . $width_style . $padding_style . '">';
+				$html .= esc_html( $text );
+				$html .= '</a>';
+				$html .= '</td></tr></table>';
+				break;
+
+			case 'image':
+				$src = $attrs['src'] ?? '';
+				if ( ! $src ) {
+					break;
+				}
+				$align = $attrs['align'] ?? 'center';
+
+				$width_style = '';
+				if ( isset( $attrs['width'] ) && is_array( $attrs['width'] ) ) {
+					$w_size      = $attrs['width']['size'] ?? '100';
+					$w_unit      = $attrs['width']['unit'] ?? '%';
+					$width_style = 'width:' . $w_size . $w_unit . '; max-width:100%; height:auto;';
+				} else {
+					$width_style = 'max-width:100%; height:auto;';
+				}
+
+				$img_tag = '<img src="' . esc_url( $src ) . '" style="' . $width_style . '" alt="">';
+
+				if ( ! empty( $attrs['url'] ) ) {
+					$img_tag = '<a href="' . esc_url( $attrs['url'] ) . '" style="display:inline-block;">' . $img_tag . '</a>';
+				}
+
+				$html .= '<div style="text-align:' . esc_attr( $align ) . '; padding:10px 0;">';
+				$html .= $img_tag;
+				$html .= '</div>';
+				break;
+
+			case 'divider':
+				$html .= '<hr style="border:none; border-top:2px solid #eeeeee; margin:25px 0;">';
+				break;
+
+			default:
+				$html .= apply_filters( 'moreconvert_framework_email_builder_block_render', '', $block, $replacements );
+				break;
+		}
+
+		$html .= '</td></tr></table>';
+
+		return $html;
+	}
+
+	/**
+	 * Replace placeholders like {user_name}, etc.
+	 *
+	 * @param string $text Text for replacements.
+	 * @param array  $replacements Placeholders.
+	 * @return string
+	 */
+	protected static function replace_placeholders( $text, $replacements ) {
+		if ( empty( $replacements ) ) {
+			return $text;
+		}
+
+		foreach ( $replacements as $key => $value ) {
+			$text = str_replace( $key, $value, $text );
+		}
+
+		return $text;
+	}
 
 	/**
 	 * Get Field

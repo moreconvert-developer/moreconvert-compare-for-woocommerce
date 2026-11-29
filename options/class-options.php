@@ -37,7 +37,6 @@ if ( ! class_exists( 'Options' ) ) {
 		 * Constructor of the class
 		 *
 		 * @param string $option_id Option_id.
-		 *
 		 */
 		public function __construct( string $option_id ) {
 
@@ -123,7 +122,6 @@ if ( ! class_exists( 'Options' ) ) {
 		 * @param string $from_section section key.
 		 * @param string $to_section section ke.
 		 * @param array  $options option_keys.
-		 *
 		 */
 		public function move_options( $from_section, $to_section, $options ) {
 

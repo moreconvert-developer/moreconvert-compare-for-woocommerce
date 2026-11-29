@@ -23,4 +23,14 @@
 
     <!-- Treat warnings separately (optional) -->
     <config name="ignore_warnings_on_exit" value="1"/>
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array" value="moreconvert-compare-for-woocommerce"/>
+		</properties>
+	</rule>
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<properties>
+			<property name="prefixes" type="array" value="moreconvert_compare,MoreConvert,MORECONVERT_COMPARE,mct,mc_compare"/>
+		</properties>
+	</rule>
 </ruleset>

@@ -1,454 +1,204 @@
 <?php
 /**
- * Compare Frontend
+ * Frontend integration. No database reads and no per-user output.
  *
- * @author MoreConvert
  * @package MoreConvert Compare for WooCommerce
- * @version 1.0.0
  */
 
 namespace MoreConvert\McCompare;
-
-use WC_Product;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-if ( ! class_exists( 'Frontend' ) ) {
+/**
+ * Class Frontend
+ */
+class Frontend {
+
 	/**
-	 * This class handles frontend for MoreConvert Compare for WooCommerce plugin
+	 * Container.
+	 *
+	 * @var Load_Compare
 	 */
-	class Frontend {
+	private $plugin;
 
-		/**
-		 * Single instance of the class
-		 *
-		 * @var Frontend
-		 */
-		protected static $instance;
+	/**
+	 * Constructor.
+	 *
+	 * @param Load_Compare $plugin Container.
+	 */
+	public function __construct( Load_Compare $plugin ) {
+		$this->plugin = $plugin;
+	}
 
-		/**
-		 * Options
-		 *
-		 * @var bool|MCTOptions\Options
-		 */
-		public $options = false;
-		/**
-		 * Constructor
-		 *
-		 * @return void
-		 */
-		public function __construct() {
-			if ( ! $this->options ) {
-				$this->options = new MCTOptions\Options( 'moreconvert_compare_options' );
-			}
-			if ( moreconvert_compare_is_true( $this->options->get_option( 'compare_enable', '1' ) ) ) {
-				add_action( 'wp_enqueue_scripts', array( $this, 'register_styles_and_scripts' ), 1000000 );
-				add_action( 'init', array( $this, 'add_button' ) );
-				add_action( 'wp_footer', array( $this, 'render_compare_popup' ), 1000 );
-				add_filter( 'moreconvert_compare_fields_to_show', array( $this, 'fields_to_show' ) );
-				add_filter( 'moreconvert_compare_product_attributes', array( $this, 'product_attributes' ), 10, 2 );
-				add_filter( 'moreconvert_compare_product_variation_attributes', array( $this, 'product_variation_attributes' ), 10, 4 );
-				add_filter( 'moreconvert_compare_product_data', array( $this, 'product_data' ), 10, 2 );
+	/**
+	 * Register hooks.
+	 *
+	 * @return void
+	 */
+	public function register() {
+		if ( ! moreconvert_compare_is_true( $this->plugin->options()->get_option( 'compare_enable', '1' ) ) ) {
+			return;
+		}
+		add_action( 'init', array( $this, 'add_button' ) );
+		add_action( 'wp_enqueue_scripts', array( $this, 'maybe_enqueue' ), 20 );
+		add_action( 'wp_footer', array( $this, 'render_templates' ), 5 );
+		add_filter( 'body_class', array( $this, 'body_classes' ) );
+		add_filter( 'wp_robots', array( $this, 'action_robots' ) );
+		add_action( 'wp_head', array( $this, 'action_canonical' ), 1 );
+	}
 
+	/**
+	 * Keep action/share parameter URLs out of the index. Shared links stay functional;
+	 * stores that want them indexed can override via the filter.
+	 *
+	 * @param array $robots Robots directives.
+	 * @return array
+	 */
+	public function action_robots( $robots ) {
+		if ( isset( $_GET['add-to-moreconvert_compare'] ) || isset( $_GET['mc_compare'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public read-only intent.
+			$robots['noindex'] = true;
+		}
+		if ( self::is_share_request() ) {
+			$robots = (array) apply_filters( 'moreconvert_compare_share_robots', array_merge( $robots, array( 'noindex' => true ) ) );
+		}
+		return $robots;
+	}
+
+	/**
+	 * Clean canonical for action URLs on non-singular pages (core already handles singular).
+	 *
+	 * @return void
+	 */
+	public function action_canonical() {
+		if ( ! isset( $_GET['add-to-moreconvert_compare'] ) && ! isset( $_GET['mc_compare'] ) && ! self::is_share_request() ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			return;
+		}
+		if ( is_singular() ) {
+			return;
+		}
+		$clean = esc_url( remove_query_arg( array( 'add-to-moreconvert_compare', 'mc_compare', 'mc_share' ) ) );
+		echo '<link rel="canonical" href="' . $clean . '" />' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped above.
+	}
+
+	/**
+	 * Is this a shared comparison request?
+	 *
+	 * @return bool
+	 */
+	public static function is_share_request() {
+		return isset( $_GET['mc_share'] ) && '' !== $_GET['mc_share']; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public read-only capability.
+	}
+	/**
+	 * Visibility root classes
+	 * (the matching client guard lives in App.boot).
+	 *
+	 * @param array $classes Body classes.
+	 * @return array
+	 */
+	public function body_classes( $classes ) {
+		$options = $this->plugin->options();
+		if ( moreconvert_compare_is_true( $options->get_option( 'hide_checkout', '1' ) ) ) {
+			$classes[] = 'mc-hide-checkout';
+		}
+		if ( moreconvert_compare_is_true( $options->get_option( 'hide_empty', '0' ) ) ) {
+			$classes[] = 'mc-hide-empty';
+		}
+		return $classes;
+	}
+
+	/**
+	 * Enqueue. The script idles when the local list is empty, so loading it
+	 * everywhere is cheap and keeps the sticky bar alive on every page.
+	 *
+	 * @return void
+	 */
+	public function maybe_enqueue() {
+		$options = $this->plugin->options();
+		$scope   = (string) $options->get_option( 'assets_scope', 'everywhere' );
+		$load    = (bool) apply_filters( 'moreconvert_compare_enqueue_assets', 'shop' !== $scope );
+		if ( ! $load ) {
+			$compare_page = Menu::page_id();
+			// A menu item or a custom opener can appear on any page: its counter needs the script.
+			$menu_targets = array_filter( array_map( 'absint', (array) $options->get_option( 'menu_targets', array() ) ) );
+			$has_opener   = ! empty( $menu_targets ) || '' !== trim( (string) $options->get_option( 'menu_custom_selector', '' ) );
+			$load         = ( function_exists( 'is_woocommerce' ) && ( is_woocommerce() || is_cart() || is_checkout() ) )
+							|| is_singular( 'product' )
+							|| ( function_exists( 'is_account_page' ) && is_account_page() )
+							|| ( $compare_page && is_page( $compare_page ) )
+							|| self::content_has_shortcode()
+							|| $has_opener
+							|| self::is_share_request()
+							|| isset( $_GET['mc_compare'] ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+							|| isset( $_GET['add-to-moreconvert_compare'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		}
+		if ( $load ) {
+			self::enqueue_scripts();
+		}
+	}
+	/**
+	 * Does the current singular content contain a comparison shortcode?
+	 *
+	 * Shortcodes enqueue while the content renders, which prints the stylesheet
+	 * in the footer (FOUC). Detecting them before wp_head keeps the CSS in head.
+	 *
+	 * @return bool
+	 */
+	private static function content_has_shortcode() {
+		$post = is_singular() ? get_queried_object() : null;
+		if ( ! $post instanceof \WP_Post ) {
+			return false;
+		}
+		$content = (string) $post->post_content;
+		if ( '' !== $content ) {
+			foreach ( array( 'moreconvert_compare_button', 'moreconvert_compare_link', 'moreconvert_compare_list', 'moreconvert_compare_quick_table' ) as $shortcode ) {
+				if ( has_shortcode( $content, $shortcode ) ) {
+					return true;
+				}
 			}
 		}
-
 		/**
-		 * Filter and Sort Attributes of Variable Product
+		 * Force early asset loading for builder content that is not in post_content.
 		 *
-		 * @param array      $attrs attributes.
-		 * @param WC_Product $product Product object.
-		 * @param WC_Product $variation Variation object.
-		 * @param array      $variation_attributes available attributes.
-		 *
-		 * @return array
+		 * @param bool     $needs_assets Whether the current page needs the assets.
+		 * @param \WP_Post $post         Current post.
 		 */
-		public function product_variation_attributes( $attrs, $product, $variation, $variation_attributes ) {
-			$fields_to_show = apply_filters( 'moreconvert_compare_fields_to_show', array() );
-			$ordered_fields = apply_filters(
-				'moreconvert_compare_attribute_order',
+		return (bool) apply_filters( 'moreconvert_compare_content_needs_assets', false, $post );
+	}
+
+	/**
+	 * Place the compare button.
+	 *
+	 * @return void
+	 */
+	public function add_button() {
+		$options = $this->plugin->options();
+		if ( moreconvert_compare_is_true( $options->get_option( 'show_in_single', '1' ) ) ) {
+			$positions = apply_filters(
+				'moreconvert_compare_button_positions',
 				array(
-					'stock'             => 10,
-					'reviews'           => 20,
-					'weight'            => 30,
-					'dimensions'        => 40,
-					'sku'               => 50,
-					'attributes_p'      => 60,
-					'short_description' => 1000,
+					'before_add_to_cart_button' => array(
+						'hook'     => 'woocommerce_before_add_to_cart_button',
+						'priority' => 90,
+					),
+					'after_add_to_cart_button'  => array(
+						'hook'     => 'woocommerce_after_add_to_cart_button',
+						'priority' => 20,
+					),
+					'before_add_to_cart_form'   => array(
+						'hook'     => 'woocommerce_before_add_to_cart_form',
+						'priority' => 5,
+					),
+					'after_add_to_cart_form'    => array(
+						'hook'     => 'woocommerce_after_add_to_cart_form',
+						'priority' => 15,
+					),
 				)
 			);
-			$attributes     = array();
-			foreach ( $ordered_fields as $field => $order ) {
-				if ( ! in_array( $field, $fields_to_show, true ) ) {
-					continue;
-				}
-				switch ( $field ) {
-					case 'stock':
-						$availability = $variation->get_availability();
-						$value        = sprintf( '<span class="%s">%s</span>', esc_attr( $availability['class'] ), $availability['availability'] ? esc_html( $availability['availability'] ) : esc_html__( 'In stock', 'moreconvert-compare-for-woocommerce' ) );
-						$attributes[] = array(
-							'order' => $order,
-							'label' => $this->options->get_option( 'stock_text', __( 'Availability', 'moreconvert-compare-for-woocommerce' ) ),
-							'key'   => 'stock',
-							'value' => $value,
-						);
-						break;
-					case 'reviews':
-						$value_format = $this->options->get_option( 'reviews_format', __( '{count} Reviews ({rating} stars)', 'moreconvert-compare-for-woocommerce' ) );
-						$value_format = str_replace( array( '{count}', '{rating}' ), array( $product->get_review_count(), $product->get_average_rating() ), $value_format );
-						$attributes[] = array(
-							'order' => $order,
-							'label' => $this->options->get_option( 'reviews_text', __( 'Reviews', 'moreconvert-compare-for-woocommerce' ) ),
-							'key'   => 'reviews',
-							'value' => $value_format,
-						);
-						break;
-					case 'weight':
-						$value = $variation->get_weight();
-						$value = ! empty( $value ) ? wc_format_weight( $value ) : '';
-
-						$attributes[] = array(
-							'order' => $order,
-							'label' => $this->options->get_option( 'weight_text', __( 'Weight', 'moreconvert-compare-for-woocommerce' ) ),
-							'key'   => 'weight',
-							'value' => $value,
-						);
-						break;
-					case 'dimensions':
-						$value        = $variation->get_dimensions( false );
-						$value        = ( ! empty( $value['length'] ) || ! empty( $value['width'] ) || ! empty( $value['height'] ) ) ? wc_format_dimensions( $value ) : '';
-						$attributes[] = array(
-							'order' => $order,
-							'label' => $this->options->get_option( 'dimensions_text', __( 'Dimensions', 'moreconvert-compare-for-woocommerce' ) ),
-							'key'   => 'dimensions',
-							'value' => $value,
-						);
-						break;
-					case 'sku':
-						$value        = $variation->get_sku();
-						$attributes[] = array(
-							'order' => $order,
-							'label' => $this->options->get_option( 'sku_text', __( 'SKU', 'moreconvert-compare-for-woocommerce' ) ),
-							'key'   => 'sku',
-							'value' => $value,
-						);
-						break;
-					case 'short_description':
-						$value        = $variation->get_description();
-						$attributes[] = array(
-							'order' => $order,
-							'label' => $this->options->get_option( 'short_description_text', __( 'Description', 'moreconvert-compare-for-woocommerce' ) ),
-							'key'   => 'short_description',
-							'value' => '' === trim( $value ) ? $product->get_short_description() : $value,
-						);
-						break;
-				}
-			}
-			$custom_order = $ordered_fields['attributes_p'] ?? 60;
-			if ( in_array( 'attributes_p', $fields_to_show, true ) ) {
-				foreach ( $product->get_attributes() as $attr_key => $attribute ) {
-					if ( ! $attribute->get_visible() ) {
-						continue;
-					}
-					$attr_name = wc_attribute_label( $attribute->get_name() );
-					if ( $attribute->get_variation() ) {
-						$term_slug = isset( $variation_attributes[ 'attribute_' . $attr_key ] ) ? $variation_attributes[ 'attribute_' . $attr_key ] : '';
-						if ( $term_slug ) {
-							if ( $attribute->is_taxonomy() ) {
-								$term       = get_term_by( 'slug', $term_slug, $attr_key );
-								$attr_value = $term ? $term->name : $term_slug;
-							} else {
-								$attr_value = $term_slug;
-							}
-						} else {
-							$attr_value = '';
-						}
-					} else {
-						$attr_value = implode( ', ', $attribute->get_terms() ? wp_list_pluck( $attribute->get_terms(), 'name' ) : $attribute->get_options() );
-					}
-					$attributes[] = array(
-						'order' => $custom_order++,
-						'label' => $attr_name,
-						'key'   => $attr_key,
-						'value' => $attr_value,
-					);
-				}
-			}
-			usort(
-				$attributes,
-				function ( $a, $b ) {
-					return $a['order'] <=> $b['order'];
-				}
-			);
-			if ( is_array( $attrs ) ) {
-				$attributes = array_merge( $attrs, $attributes );
-				usort(
-					$attributes,
-					function ( $a, $b ) {
-						return $a['order'] <=> $b['order'];
-					}
-				);
-			}
-			return $attributes;
+			$this->attach( $positions, $options->get_option( 'single_position', 'before_add_to_cart_button' ), 'print_button_single' );
 		}
-
-		/**
-		 * Filter and Sort Attributes of Product
-		 *
-		 * @param array      $attrs attributes.
-		 * @param WC_Product $product Product object.
-		 *
-		 * @return array
-		 */
-		public function product_attributes( $attrs, $product ) {
-			$fields_to_show = apply_filters( 'moreconvert_compare_fields_to_show', array() );
-			$ordered_fields = apply_filters(
-				'moreconvert_compare_attribute_order',
-				array(
-					'stock'             => 10,
-					'reviews'           => 20,
-					'weight'            => 30,
-					'dimensions'        => 40,
-					'sku'               => 50,
-					'attributes_p'      => 60,
-					'short_description' => 1000,
-				)
-			);
-			$attributes     = array();
-			foreach ( $ordered_fields as $field => $order ) {
-				if ( ! in_array( $field, $fields_to_show, true ) ) {
-					continue;
-				}
-				switch ( $field ) {
-					case 'stock':
-						$availability = $product->get_availability();
-						$value        = sprintf( '<span class="%s">%s</span>', esc_attr( $availability['class'] ), $availability['availability'] ? esc_html( $availability['availability'] ) : esc_html__( 'In stock', 'moreconvert-compare-for-woocommerce' ) );
-						$attributes[] = array(
-							'order' => $order,
-							'label' => $this->options->get_option( 'stock_text', __( 'Availability', 'moreconvert-compare-for-woocommerce' ) ),
-							'key'   => 'stock',
-							'value' => $value,
-						);
-						break;
-					case 'reviews':
-						$value_format = $this->options->get_option( 'reviews_format', __( '{count} Reviews ({rating} stars)', 'moreconvert-compare-for-woocommerce' ) );
-						$value_format = str_replace( array( '{count}', '{rating}' ), array( $product->get_review_count(), $product->get_average_rating() ), $value_format );
-						$attributes[] = array(
-							'order' => $order,
-							'label' => $this->options->get_option( 'reviews_text', __( 'Reviews', 'moreconvert-compare-for-woocommerce' ) ),
-							'key'   => 'reviews',
-							'value' => $value_format,
-						);
-						break;
-					case 'weight':
-						$value = $product->get_weight();
-						$value = ! empty( $value ) ? wc_format_weight( $value ) : '';
-
-						$attributes[] = array(
-							'order' => $order,
-							'label' => $this->options->get_option( 'weight_text', __( 'Weight', 'moreconvert-compare-for-woocommerce' ) ),
-							'key'   => 'weight',
-							'value' => $value,
-						);
-						break;
-					case 'dimensions':
-						$value = $product->get_dimensions( false );
-						$value = ( ! empty( $value['length'] ) || ! empty( $value['width'] ) || ! empty( $value['height'] ) ) ? wc_format_dimensions( $value ) : '';
-
-						$attributes[] = array(
-							'order' => $order,
-							'label' => $this->options->get_option( 'dimensions_text', __( 'Dimensions', 'moreconvert-compare-for-woocommerce' ) ),
-							'key'   => 'dimensions',
-							'value' => $value,
-						);
-						break;
-					case 'sku':
-						$value        = $product->get_sku();
-						$attributes[] = array(
-							'order' => $order,
-							'label' => $this->options->get_option( 'sku_text', __( 'SKU', 'moreconvert-compare-for-woocommerce' ) ),
-							'key'   => 'sku',
-							'value' => $value,
-						);
-						break;
-					case 'short_description':
-						$value        = $product->get_short_description();
-						$attributes[] = array(
-							'order' => $order,
-							'label' => $this->options->get_option( 'short_description_text', __( 'Description', 'moreconvert-compare-for-woocommerce' ) ),
-							'key'   => 'short_description',
-							'value' => $value,
-						);
-						break;
-				}
-			}
-			$custom_order = $ordered_fields['attributes_p'] ?? 60;
-			if ( in_array( 'attributes_p', $fields_to_show, true ) ) {
-				foreach ( $product->get_attributes() as $attribute ) {
-					if ( ! $attribute->get_visible() ) {
-						continue;
-					}
-					$attr_name  = wc_attribute_label( $attribute->get_name() );
-					$attr_value = implode( ', ', $attribute->get_terms() ? wp_list_pluck( $attribute->get_terms(), 'name' ) : array() );
-					if ( $attr_value ) {
-						$attributes[] = array(
-							'order' => $custom_order++,
-							'label' => $attr_name,
-							'key'   => $attribute->get_name(),
-							'value' => $attr_value,
-						);
-					}
-				}
-			}
-
-			usort(
-				$attributes,
-				function ( $a, $b ) {
-					return $a['order'] <=> $b['order'];
-				}
-			);
-			if ( is_array( $attrs ) ) {
-				$attributes = array_merge( $attrs, $attributes );
-				usort(
-					$attributes,
-					function ( $a, $b ) {
-						return $a['order'] <=> $b['order'];
-					}
-				);
-			}
-			return $attributes;
-		}
-
-		/**
-		 * Product Data
-		 *
-		 * @param array      $data Product data.
-		 * @param WC_Product $product Product object.
-		 *
-		 * @return array
-		 */
-		public function product_data( $data, $product ) {
-			if ( 'variable' === $product->get_type() ) {
-				$parent_attributes      = apply_filters( 'moreconvert_compare_product_attributes', array(), $product );
-				$parent_price_html      = $product->get_price_html();
-				$parent_image           = $product->get_image_id() ? wp_get_attachment_image_url( $product->get_image_id(), 'thumbnail' ) : wc_placeholder_img_src();
-				$parent_add_to_cart_url = esc_url( $product->add_to_cart_url() );
-				$data                   = array_merge(
-					$data,
-					array(
-						'parent_attributes'      => $parent_attributes,
-						'parent_price_html'      => $parent_price_html,
-						'parent_image'           => $parent_image,
-						'parent_add_to_cart_url' => $parent_add_to_cart_url,
-						'parent_is_purchasable'  => false,
-					)
-				);
-			}
-
-			return wp_parse_args(
-				$data,
-				array(
-					'id'              => $product->get_id(),
-					'title'           => $product->get_name(),
-					'image'           => $product->get_image_id() ? wp_get_attachment_image_url( $product->get_image_id(), 'thumbnail' ) : wc_placeholder_img_src(),
-					'url'             => get_permalink( $product->get_id() ),
-					'price'           => $product->get_price_html(),
-					'add_to_cart_url' => esc_url( $product->add_to_cart_url() ),
-					'is_purchasable'  => $product->is_purchasable() && $product->is_in_stock(),
-					'attributes'      => apply_filters( 'moreconvert_compare_product_attributes', array(), $product ),
-					'type'            => $product->get_type(),
-					'has_variations'  => 'variable' === $product->get_type(),
-				)
-			);
-		}
-
-		/**
-		 * Fields to Show in comparison table
-		 *
-		 * @return array
-		 */
-		public function fields_to_show() {
-			return (array) $this->options->get_option(
-				'fields_to_show',
-				array(
-					'image',
-					'title',
-					'price',
-					'sku',
-					'reviews',
-					'stock',
-					'attributes_p',
-					'variations_p',
-					'add_to_cart',
-					'short_description',
-				)
-			);
-		}
-
-		/**
-		 * Add the "Add to Compare" button. Needed to use in wp_head hook.
-		 *
-		 * @return void
-		 */
-		public function add_button() {
-			$enabled_on_single = moreconvert_compare_is_true( $this->options->get_option( 'show_in_single', true ) );
-			if ( $enabled_on_single ) {
-				$positions = apply_filters(
-					'moreconvert_compare_button_positions',
-					array(
-						'before_add_to_cart_button' => array(
-							array(
-								'hook'     => 'woocommerce_before_add_to_cart_button',
-								'priority' => 90,
-							),
-						),
-						'after_add_to_cart_button'  => array(
-							array(
-								'hook'     => 'woocommerce_after_add_to_cart_button',
-								'priority' => 20,
-							),
-						),
-					)
-				);
-
-				// Add the link "Add to compare".
-				$position = $this->options->get_option( 'single_position', 'before_add_to_cart_button' );
-
-				if ( 'shortcode' !== $position && isset( $positions[ $position ] ) ) {
-
-					if ( isset( $positions[ $position ]['hook'] ) ) {
-						add_action(
-							$positions[ $position ]['hook'],
-							array(
-								$this,
-								'print_button_single',
-							),
-							floatval( $positions[ $position ]['priority'] )
-						);
-					} elseif ( ! empty( $positions[ $position ] ) ) {
-						foreach ( $positions[ $position ] as $hook ) {
-							add_action(
-								$hook['hook'],
-								array(
-									$this,
-									'print_button_single',
-								),
-								floatval( $hook['priority'] )
-							);
-						}
-					}
-				}
-			}
-
-			// check if Add to compare button is enabled for loop.
-			$enabled_on_loop = moreconvert_compare_is_true( $this->options->get_option( 'show_in_loop', true ) );
-
-			if ( ! $enabled_on_loop ) {
-				return;
-			}
-
+		if ( moreconvert_compare_is_true( $options->get_option( 'show_in_loop', '1' ) ) ) {
 			$positions = apply_filters(
 				'moreconvert_compare_loop_positions',
 				array(
@@ -460,455 +210,183 @@ if ( ! class_exists( 'Frontend' ) ) {
 						'hook'     => 'woocommerce_after_shop_loop_item',
 						'priority' => 15,
 					),
-				)
-			);
-
-			// Add the link "Add to compare".
-			$position = $this->options->get_option( 'loop_position', 'before_add_to_cart' );
-
-			if ( 'shortcode' !== $position && isset( $positions[ $position ] ) ) {
-				if ( isset( $positions[ $position ]['hook'] ) ) {
-					add_action(
-						$positions[ $position ]['hook'],
-						array(
-							$this,
-							'print_button_loop',
-						),
-						floatval( $positions[ $position ]['priority'] )
-					);
-				} elseif ( ! empty( $positions[ $position ] ) ) {
-					foreach ( $positions[ $position ] as $hook ) {
-						add_action(
-							$hook['hook'],
-							array(
-								$this,
-								'print_button_loop',
-							),
-							floatval( $hook['priority'] )
-						);
-					}
-				}
-			}
-		}
-
-		/**
-		 * Render compare popup in footer
-		 *
-		 * @return void
-		 */
-		public function render_compare_popup() {
-			moreconvert_compare_get_template( 'moreconvert-compare-popup.php', array( 'fields_to_show' => apply_filters( 'moreconvert_compare_fields_to_show', array() ) ), false );
-		}
-
-		/**
-		 * Register scripts and styles required by the plugin
-		 *
-		 * @return void
-		 */
-		public function register_styles_and_scripts() {
-			$suffix = defined( 'SCRIPT_DEBUG' ) && SCRIPT_DEBUG ? '' : '.min';
-
-			// Enqueue styles.
-			wp_register_style( 'moreconvert-compare', MORECONVERT_COMPARE_URL . 'assets/css/compare' . $suffix . '.css', array(), MORECONVERT_COMPARE_VERSION );
-
-			wp_register_script( 'moreconvert-compare', MORECONVERT_COMPARE_URL . 'assets/js/compare' . $suffix . '.js', array( 'jquery', 'wp-util' ), MORECONVERT_COMPARE_VERSION, true );
-
-			wp_localize_script(
-				'moreconvert-compare',
-				'moreconvertCompare',
-				array(
-					'ajax_url'     => admin_url( 'admin-ajax.php' ),
-					'ajax_nonce'   => wp_create_nonce( 'moreconvert_compare_nonce' ),
-					'max_products' => apply_filters( 'moreconvert_compare_comparison_max_products', 4 ),
-					'limit'        => apply_filters( 'moreconvert_compare_search_product_limit', 10 ),
-					'texts'        => array(
-						'add_to_compare'         => esc_js( $this->options->get_option( 'add_to_compare_text', __( 'Add to Compare', 'moreconvert-compare-for-woocommerce' ) ) ),
-						'select_product'         => esc_js( $this->options->get_option( 'select_product_text', __( 'Select Product', 'moreconvert-compare-for-woocommerce' ) ) ),
-						'search_products'        => esc_js( $this->options->get_option( 'search_product_text', __( 'Search products...', 'moreconvert-compare-for-woocommerce' ) ) ),
-						'no_products'            => esc_js( $this->options->get_option( 'no_products_text', __( 'No products found.', 'moreconvert-compare-for-woocommerce' ) ) ),
-						'product_count_template' => esc_js( $this->options->get_option( 'product_count_template_text', __( 'Showing {loaded} of {totalProducts} products', 'moreconvert-compare-for-woocommerce' ) ) ),
-						'no_more_products'       => esc_js( $this->options->get_option( 'no_more_products_text', __( 'No more products', 'moreconvert-compare-for-woocommerce' ) ) ),
-						'error'                  => esc_js( $this->options->get_option( 'error_text', __( 'An error occurred.', 'moreconvert-compare-for-woocommerce' ) ) ),
-						'add_to_cart'            => esc_js( $this->options->get_option( 'add_to_cart_text', __( 'Add to Cart', 'moreconvert-compare-for-woocommerce' ) ) ),
-						'specifications'         => esc_js( $this->options->get_option( 'specifications_text', __( 'Specifications', 'moreconvert-compare-for-woocommerce' ) ) ),
-						'top_products'           => esc_js( $this->options->get_option( 'top_products_text', __( 'Top Products for Comparison', 'moreconvert-compare-for-woocommerce' ) ) ),
+					'before_loop_item'   => array(
+						'hook'     => 'woocommerce_before_shop_loop_item',
+						'priority' => 15,
+					),
+					'after_loop_item'    => array(
+						'hook'     => 'woocommerce_after_shop_loop_item',
+						'priority' => 20,
 					),
 				)
 			);
+			$this->attach( $positions, $options->get_option( 'loop_position', 'before_add_to_cart' ), 'print_button_loop' );
+		}
+	}
 
-			$custom_css = $this->build_custom_css();
-			if ( $custom_css ) {
-				wp_add_inline_style( 'moreconvert-compare', $custom_css );
+	/**
+	 * Attach a callback to the configured hook. A falsy filtered map
+	 * (__return_false) disables the whole placement.
+	 *
+	 * @param mixed  $positions Positions map (array or false).
+	 * @param string $position  Selected position.
+	 * @param string $callback  Method name.
+	 * @return void
+	 */
+	private function attach( $positions, $position, $callback ) {
+		if ( ! is_array( $positions ) || 'shortcode' === $position || ! isset( $positions[ $position ]['hook'] ) ) {
+			return;
+		}
+		add_action( $positions[ $position ]['hook'], array( $this, $callback ), (int) $positions[ $position ]['priority'] );
+	}
+
+	/**
+	 * Single product button.
+	 *
+	 * @return void
+	 */
+	public function print_button_single() {
+		echo do_shortcode( '[moreconvert_compare_button is_single="true"]' ); // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped in the template.
+	}
+
+	/**
+	 * Loop button.
+	 *
+	 * @return void
+	 */
+	public function print_button_loop() {
+		echo do_shortcode( '[moreconvert_compare_button is_single="false"]' ); // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped in the template.
+	}
+
+	/**
+	 * Print the client templates once, only when the script is used.
+	 *
+	 * @return void
+	 */
+	public function render_templates() {
+		if ( ! wp_script_is( 'moreconvert-compare', 'enqueued' ) && ! wp_script_is( 'moreconvert-compare', 'done' ) ) {
+			return;
+		}
+		moreconvert_compare_get_template(
+			'moreconvert-compare-popup.php',
+			array(
+				'fields_to_show' => (array) apply_filters(
+					'moreconvert_compare_fields_to_show',
+					(array) $this->plugin->options()->get_option( 'fields_to_show', moreconvert_compare_default_fields() )
+				),
+			),
+			false
+		);
+		if ( moreconvert_compare_sidebar_active() ) {
+			moreconvert_compare_get_template( 'moreconvert-compare-sidebar.php', array(), false );
+		}
+	}
+
+	/**
+	 * Enqueue registered assets.
+	 *
+	 * @return void
+	 */
+	public static function enqueue_scripts() {
+		wp_enqueue_style( 'moreconvert-compare' );
+		wp_enqueue_script( 'moreconvert-compare' );
+	}
+
+	/**
+	 * Button CSS from the settings.
+	 *
+	 * @return string
+	 */
+	public static function build_custom_css() {
+		$options = moreconvert_compare()->options();
+		$css     = '';
+		foreach ( array( 'single', 'loop' ) as $context ) {
+			$selector    = '.mc-compare-scope .moreconvert-compare-button.moreconvert-compare-' . $context . '-position';
+			$rules       = array();
+			$border_type = $options->get_option( 'button_border_type_' . $context, 'none' );
+			if ( $border_type ) {
+				$rules[] = 'border-style:' . sanitize_text_field( $border_type );
 			}
-		}
-
-		/**
-		 * Print Add to compare button in the single product page
-		 *
-		 * @return void
-		 */
-		public function print_button_single() {
-			echo do_shortcode( '[moreconvert_compare_button is_single="true"]' );
-		}
-
-		/**
-		 * Print Add to compare button in the loop products
-		 *
-		 * @return void
-		 */
-		public function print_button_loop() {
-			echo do_shortcode( '[moreconvert_compare_button is_single="false"]' );
-		}
-
-		/**
-		 * Enqueue plugin scripts.
-		 *
-		 * @return void
-		 */
-		public static function enqueue_scripts() {
-			wp_enqueue_script( 'wc-add-to-cart-variation' );
-			wp_enqueue_style( 'moreconvert-compare' );
-			wp_enqueue_script( 'wp-util' ); // Required for wp.template.
-			wp_enqueue_script( 'moreconvert-compare' );
-		}
-
-		/**
-		 * Generate CSS codes to append to each page, to apply custom style to compare elements
-		 *
-		 * @return string Generated CSS code
-		 */
-		public function build_custom_css() {
-			$generated_code = '';
-
-			$rules = apply_filters(
-				'moreconvert_compare_css_rules',
-				array(
-					'button_border_type_single'   => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-single-position',
-						'rules'    => array(
-							'rule'    => 'border-style: %s !important',
-							'default' => $this->options->get_option( 'button_border_type_single', '#515151' ),
-						),
-					),
-					'button_border_width_single'  => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-single-position',
-						'rules'    => array(
-							'rule'    => 'border-width: %s !important',
-							'default' => '0',
-						),
-						'type'     => 'dimensions',
-					),
-					'button_border_color_single'  => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-single-position',
-						'rules'    => array(
-							'rule'    => 'border-color: %s !important',
-							'default' => $this->options->get_option( 'button_border_color_single', '#515151' ),
-						),
-					),
-					'button_border_radius_single' => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-single-position',
-						'rules'    => array(
-							'rule'    => 'border-radius: %s !important',
-							'default' => '0',
-						),
-						'type'     => 'dimensions',
-					),
-					'button_icon_size_single'     => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-single-position .moreconvert-compare-svg',
-						'rules'    => array(
-							'rule'    => 'width: %1$s !important;height: %1$s !important',
-							'default' => '20px',
-						),
-						'type'     => 'slider-unit',
-					),
-					'button_font_size_single'     => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-single-position',
-						'rules'    => array(
-							'rule'    => 'font-size: %s !important',
-							'default' => '12px',
-						),
-						'type'     => 'slider-unit',
-					),
-					'button_color_single'         => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-single-position',
-						'rules'    => array(
-							'rule'    => 'color: %s !important',
-							'default' => $this->options->get_option( 'button_color_single', '#515151' ),
-						),
-					),
-					'button_bg_color_single'      => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-single-position',
-						'rules'    => array(
-							'rule'    => 'background-color: %s !important',
-							'default' => $this->options->get_option( 'button_bg_color_single', '#e9e6ed' ),
-						),
-					),
-
-					'button_border_type_loop'     => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-loop-position',
-						'rules'    => array(
-							'rule'    => 'border-style: %s !important',
-							'default' => $this->options->get_option( 'button_border_type_loop', '#515151' ),
-						),
-					),
-					'button_border_width_loop'    => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-loop-position',
-						'rules'    => array(
-							'rule'    => 'border-width: %s !important',
-							'default' => '0',
-						),
-						'type'     => 'dimensions',
-					),
-					'button_border_color_loop'    => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-loop-position',
-						'rules'    => array(
-							'rule'    => 'border-color: %s !important',
-							'default' => $this->options->get_option( 'button_border_color_loop', '#515151' ),
-						),
-					),
-					'button_border_radius_loop'   => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-loop-position',
-						'rules'    => array(
-							'rule'    => 'border-radius: %s !important',
-							'default' => '0',
-						),
-						'type'     => 'dimensions',
-					),
-					'button_icon_size_loop'       => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-loop-position .moreconvert-compare-svg',
-						'rules'    => array(
-							'rule'    => 'width: %1$s !important;height: %1$s !important',
-							'default' => $this->options->get_option( 'button_icon_size_loop', '20px' ),
-						),
-						'type'     => 'slider-unit',
-					),
-					'button_font_size_loop'       => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-loop-position',
-						'rules'    => array(
-							'rule'    => 'font-size: %s !important',
-							'default' => $this->options->get_option( 'button_font_size_loop', 'inherit' ),
-						),
-						'type'     => 'slider-unit',
-					),
-					'button_color_loop'           => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-loop-position',
-						'rules'    => array(
-							'rule'    => 'color: %s !important',
-							'default' => $this->options->get_option( 'button_color_loop', '#515151' ),
-						),
-					),
-					'button_bg_color_loop'        => array(
-						'selector' => '.moreconvert-compare-button.moreconvert-compare-loop-position',
-						'rules'    => array(
-							'rule'    => 'background-color: %s !important',
-							'default' => $this->options->get_option( 'button_bg_color_loop', '#e9e6ed' ),
-						),
-					),
-				)
-			);
-			if ( ! empty( $rules ) ) {
-				foreach ( $rules as $id => $rule ) {
-
-					// retrieve values from db.
-					$values     = $this->options->get_option( $id );
-					$new_rules  = array();
-					$rules_code = '';
-
-					if ( isset( $rule['rules']['rule'] ) && ! isset( $rule['type'] ) ) {
-						// if we have a single-valued option, just search for the rule to apply.
-						$status = $rule['rules']['status'] ?? '';
-
-						$new_rules[ $status ]   = array();
-						$new_rules[ $status ][] = $this->build_css_rule( $rule['rules']['rule'], $values, $rule['rules']['default'] );
-					} elseif ( isset( $rule['type'] ) && 'repeater' === $rule['type'] ) {
-						// if we have a repeater field cycle through rules, and generate CSS code.
-						if ( is_array( $values ) && ! empty( $values ) ) {
-							foreach ( $values as $k => $row ) {
-								foreach ( $rule['rules'] as $property => $css ) {
-									$status = $css['status'] ?? '';
-
-									if ( ! isset( $new_rules[ $status ] ) ) {
-										$new_rules[ $status ] = array();
-									}
-
-									$new_rules[ $k ][ $status ][] = $this->build_css_rule( $css['rule'], $row[ $property ] ?? false, $css['default'] );
-								}
-							}
-						}
-					} elseif ( isset( $rule['type'] ) && 'dimensions' === $rule['type'] ) {
-						if ( is_array( $values ) && ! empty( $values ) ) {
-							$unit      = isset( $values['unit'] ) ? $values['unit'] : '';
-							$top       = ( isset( $values['top'] ) && '' !== $values['top'] ) ? $values['top'] . $unit : '0';
-							$right     = ( isset( $values['right'] ) && '' !== $values['right'] ) ? $values['right'] . $unit : '0';
-							$bottom    = ( isset( $values['bottom'] ) && '' !== $values['bottom'] ) ? $values['bottom'] . $unit : '0';
-							$left      = ( isset( $values['left'] ) && '' !== $values['left'] ) ? $values['left'] . $unit : '0';
-							$is_linked = ( isset( $values['is_linked'] ) && wp_validate_boolean( $values['is_linked'] ) );
-							$status    = $rule['rules']['status'] ?? '';
-
-							$new_rules[ $status ]   = array();
-							$new_value              = $is_linked ? $top : "{$top} {$right} {$bottom} {$left}";
-							$new_rules[ $status ][] = $this->build_css_rule( $rule['rules']['rule'], $new_value, $rule['rules']['default'] );
-						}
-					} elseif ( isset( $rule['type'] ) && 'box-shadow' === $rule['type'] ) {
-						if ( is_array( $values ) && ! empty( $values ) ) {
-							$unit       = isset( $values['unit'] ) ? $values['unit'] : 'px';
-							$position   = isset( $values['position'] ) && 'inset' === $values['position'] ? 'inset' : '';
-							$color      = ( isset( $values['color'] ) && '' !== $values['color'] ) ? $values['color'] : '';
-							$horizontal = ( isset( $values['horizontal'] ) && '' !== $values['horizontal'] ) ? $values['horizontal'] . $unit : '';
-							$vertical   = ( isset( $values['vertical'] ) && '' !== $values['vertical'] ) ? $values['vertical'] . $unit : '';
-							$blur       = ( isset( $values['blur'] ) && '' !== $values['blur'] ) ? $values['blur'] . $unit : '';
-							$spread     = ( isset( $values['spread'] ) && '' !== $values['spread'] ) ? $values['spread'] . $unit : '';
-							$status     = $rule['rules']['status'] ?? '';
-
-							$new_rules[ $status ]   = array();
-							$new_value              = "{$position} {$horizontal} {$vertical} {$blur} {$spread} {$color}";
-							$new_rules[ $status ][] = $this->build_css_rule( $rule['rules']['rule'], $new_value, $rule['rules']['default'] );
-						}
-					} elseif ( isset( $rule['type'] ) && 'slider-unit' === $rule['type'] ) {
-						if ( is_array( $values ) && ! empty( $values ) ) {
-							$unit   = isset( $values['unit'] ) ? $values['unit'] : '';
-							$size   = ( isset( $values['size'] ) && '' !== $values['size'] ) ? $values['size'] . $unit : '0';
-							$status = $rule['rules']['status'] ?? '';
-
-							$new_rules[ $status ]   = array();
-							$new_rules[ $status ][] = $this->build_css_rule( $rule['rules']['rule'], $size, $rule['rules']['default'] );
-						}
-					} else {
-						// otherwise, cycle through rules, and generate CSS code.
-						foreach ( $rule['rules'] as $property => $css ) {
-							$status = $css['status'] ?? '';
-
-							if ( ! isset( $new_rules[ $status ] ) ) {
-								$new_rules[ $status ] = array();
-							}
-
-							$new_rules[ $status ][] = $this->build_css_rule( $css['rule'], $values[ $property ] ?? false, $css['default'] );
-						}
-					}
-
-					// if code was generated, prepend selector.
-					if ( ! empty( $new_rules ) ) {
-						if ( isset( $rule['type'] ) && 'repeater' === $rule['type'] ) {
-							foreach ( $new_rules as $k => $row ) {
-
-								$selector = sprintf( $rule['selector'], $k );
-								foreach ( $row as $status => $rules ) {
-									if ( ! empty( $status ) ) {
-										$updated_selector = array();
-										$split_selectors  = explode( ',', $selector );
-
-										foreach ( $split_selectors as $split_selector ) {
-											$updated_selector[] = $split_selector . $status;
-										}
-
-										$selector = implode( ',', $updated_selector );
-									}
-
-									$rules_code .= $selector . '{' . implode( '', $rules ) . '}';
-								}
-							}
-						} else {
-							foreach ( $new_rules as $status => $rules ) {
-								$selector = $rule['selector'];
-
-								if ( ! empty( $status ) ) {
-									$updated_selector = array();
-									$split_selectors  = explode( ',', $rule['selector'] );
-
-									foreach ( $split_selectors as $split_selector ) {
-										$updated_selector[] = $split_selector . $status;
-									}
-
-									$selector = implode( ',', $updated_selector );
-								}
-
-								$rules_code .= $selector . '{' . implode( '', $rules ) . '}';
-							}
-						}
-					}
-
-					// append new rule to generated CSS.
-					$generated_code .= $rules_code;
-				}
+			$border_color = $options->get_option( 'button_border_color_' . $context, '' );
+			if ( $border_color ) {
+				$rules[] = 'border-color:' . sanitize_text_field( $border_color );
 			}
-			$generated_code = apply_filters( 'moreconvert_compare_custom_css_output', $generated_code );
-
-			return $this->esc_stylesheet( $generated_code );
-		}
-
-		/**
-		 * Escape arbitrary CSS for output inside a <style> element.
-		 *
-		 * This keeps modern CSS intact and does not parse, whitelist, or sanitize CSS.
-		 * It only prevents the CSS text from breaking out of the <style> raw-text context.
-		 *
-		 * @param mixed $css Raw CSS.
-		 * @return string CSS escaped for <style> context.
-		 */
-		public static function esc_stylesheet( $css ) {
-			$css = (string) $css;
-
-			if ( '' === $css ) {
-				return '';
+			$rules[] = 'border-width:' . self::dimensions( $options->get_option( 'button_border_width_' . $context, array() ), '0' );
+			$rules[] = 'border-radius:' . self::dimensions( $options->get_option( 'button_border_radius_' . $context, array() ), '4px' );
+			$color   = $options->get_option( 'button_color_' . $context, '#515151' );
+			if ( $color ) {
+				$rules[] = 'color:' . sanitize_text_field( $color );
 			}
-
-			/*
-			 * Match WordPress escaping behavior: validate UTF-8 at output time.
-			 * This is output escaping, not save-time sanitization.
-			 */
-			if ( function_exists( 'wp_check_invalid_utf8' ) ) {
-				$css = wp_check_invalid_utf8( $css );
+			$background = $options->get_option( 'button_bg_color_' . $context, '#e9e6ed' );
+			if ( $background ) {
+				$rules[] = 'background-color:' . sanitize_text_field( $background );
 			}
-
-			/*
-			 * Remove null bytes because they are unsafe in HTML/CSS output contexts
-			 * and can create parser differences.
-			 */
-			$css = str_replace( "\0", '', $css );
-
-			/*
-			 * Critical part:
-			 *
-			 * <style> is a raw-text element. HTML entities such as &lt; are not decoded
-			 * as HTML inside it, so esc_html() is not the right escaping for CSS.
-			 *
-			 * The dangerous breakout is a literal "</style". Escaping every "<" as a
-			 * CSS escape prevents the HTML parser from seeing a closing style tag,
-			 * while browsers still interpret "\3C " as "<" in CSS strings/values.
-			 *
-			 * This preserves modern CSS features because it does not whitelist or parse
-			 * declarations, selectors, functions, at-rules, custom properties, etc.
-			 */
-			$css = str_replace( '<', '\\3C ', $css );
-
-			return $css;
+			$rules[] = 'font-size:' . self::slider( $options->get_option( 'button_font_size_' . $context, array() ), '12px' );
+			$css    .= $selector . '{' . implode( ';', $rules ) . ';}';
+			$icon    = self::slider( $options->get_option( 'button_icon_size_' . $context, array() ), '24px' );
+			$css    .= $selector . ' .moreconvert-compare-svg svg{width:' . $icon . ';height:' . $icon . ';}';
 		}
-
 		/**
-		 * Generate each single CSS rule that will be included in custom plugin CSS
+		 * Filter the generated CSS.
 		 *
-		 * @param string $rule Rule to use; placeholders may be applied to be replaced with value {@see sprintf}.
-		 * @param string $value Value to inject inside rule, replacing placeholders.
-		 * @param string $default_value Default value, to be used instead of value when it is empty.
-		 *
-		 * @return string Formatted CSS rule
+		 * @param string $css CSS.
 		 */
-		protected function build_css_rule( $rule, $value, $default_value = '' ) {
-			$value = ( '0' === $value || ( ! empty( $value ) && ! is_array( $value ) ) ) ? $value : $default_value;
+		$css = apply_filters( 'moreconvert_compare_custom_css_output', $css );
+		return self::esc_stylesheet( $css );
+	}
 
-			return sprintf( rtrim( $rule, ';' ) . ';', $value );
+	/**
+	 * Dimensions value.
+	 *
+	 * @param mixed  $value   Stored value.
+	 * @param string $fallbac Default.
+	 * @return string
+	 */
+	private static function dimensions( $value, $fallbac ) {
+		if ( ! is_array( $value ) || ! $value ) {
+			return $fallbac;
 		}
+		$unit = isset( $value['unit'] ) ? preg_replace( '/[^a-z%]/', '', $value['unit'] ) : 'px';
+		$top  = isset( $value['top'] ) && '' !== $value['top'] ? (float) $value['top'] : 0;
+		if ( ! empty( $value['is_linked'] ) ) {
+			return $top . $unit;
+		}
+		$right  = isset( $value['right'] ) && '' !== $value['right'] ? (float) $value['right'] : 0;
+		$bottom = isset( $value['bottom'] ) && '' !== $value['bottom'] ? (float) $value['bottom'] : 0;
+		$left   = isset( $value['left'] ) && '' !== $value['left'] ? (float) $value['left'] : 0;
+		return "{$top}{$unit} {$right}{$unit} {$bottom}{$unit} {$left}{$unit}";
+	}
 
-		/**
-		 * Returns single instance of the class
-		 *
-		 * @return Frontend
-		 */
-		public static function get_instance() {
-			if ( is_null( self::$instance ) ) {
-				self::$instance = new self();
-			}
-			return self::$instance;
+	/**
+	 * Slider value.
+	 *
+	 * @param mixed  $value   Stored value.
+	 * @param string $fallbac Default.
+	 * @return string
+	 */
+	private static function slider( $value, $fallbac ) {
+		if ( ! is_array( $value ) || ! isset( $value['size'] ) || '' === $value['size'] ) {
+			return $fallbac;
 		}
+		$unit = isset( $value['unit'] ) ? preg_replace( '/[^a-z%]/', '', $value['unit'] ) : 'px';
+		return ( (float) $value['size'] ) . $unit;
+	}
+
+	/**
+	 * Escape CSS for a style context.
+	 *
+	 * @param mixed $css Raw CSS.
+	 * @return string
+	 */
+	public static function esc_stylesheet( $css ) {
+		$css = (string) $css;
+		if ( '' === $css ) {
+			return '';
+		}
+		if ( function_exists( 'wp_check_invalid_utf8' ) ) {
+			$css = wp_check_invalid_utf8( $css );
+		}
+		$css = str_replace( "\0", '', $css );
+		return str_replace( '<', '\\3C ', $css );
 	}
 }

@@ -22,6 +22,10 @@ if ( ! defined( 'MORECONVERT_COMPARE_OPTIONS_URL' ) ) {
 	define( 'MORECONVERT_COMPARE_OPTIONS_URL', untrailingslashit( plugins_url( '/', __FILE__ ) ) );
 }
 
+if ( ! class_exists( 'enshrined\svgSanitize\Sanitizer' ) ) {
+	require __DIR__ . '/vendor/autoload.php';
+}
+
 // Autoload framework classes.
 spl_autoload_register(
 	function ( $class_name ) {

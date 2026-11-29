@@ -23,8 +23,9 @@ jobs:
           php-version: '8.2'
           tools: wp-cli
 
-      - name: Install Composer dependencies
+      - name: Install Composer dependencies (options)
         run: composer install --no-dev --optimize-autoloader --prefer-dist --no-progress
+        working-directory: options
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

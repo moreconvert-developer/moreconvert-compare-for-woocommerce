@@ -15,7 +15,7 @@ import rename from 'gulp-rename';
 import gcmq from 'gulp-group-css-media-queries';
 import babel from 'gulp-babel';
 import postcss from 'gulp-postcss';
-import jshint from 'gulp-jshint';
+
 import sourcemaps from 'gulp-sourcemaps';
 import autoprefixer from 'autoprefixer';
 import del from 'del';
@@ -25,9 +25,94 @@ import info from './package.json';
 import exec from 'gulp-exec';
 import yargs from 'yargs';
 import { execSync } from 'child_process';
+import { Transform } from 'node:stream';
 
 const PRODUCTION = !!yargs.argv.prod;
 const sass = gulpSass(sassCompiler);
+
+/* ------------------------------------------------------------------
+ * Style isolation: raise every storefront selector above theme /
+ * Elementor kit specificity. Doubled scope class = (0,3,0), which
+ * beats `.elementor-kit-X button` (0,1,1) and `.entry-content a`-style
+ * theme rules without a single !important.
+ * ------------------------------------------------------------------ */
+const MC_SCOPE = '.mc-compare-scope.mc-compare-scope';
+
+// Roots that carry the scope class themselves (inline, outside the JS mount).
+const MC_SELF_ROOTS = new Set([
+	'.moreconvert-compare-button-wrapper',
+	'.moreconvert-compare-link',
+	'.moreconvert-compare-menu-item',
+	'.moreconvert-compare-list-surface',
+	'.mc-compare-quick',
+	'.mc-compare-sidebar-fallback',
+]);
+
+// Global rules that must never be scoped.
+const MC_SKIP = /^(:root|html|body|#mc-compare-print|#mc-compare-tip|#mc-compare-toast|\.no-scroll(?![\w-]))/;
+
+const mcScopePlugin = () => {
+	const skipRule = (rule) => {
+		for (let p = rule.parent; p; p = p.parent) {
+			if (p.type !== 'atrule') {
+				continue;
+			}
+			if (/keyframes$/i.test(p.name)) {
+				return true;
+			}
+			if (p.name === 'media' && /\bprint\b/.test(p.params)) {
+				return true;
+			}
+		}
+		return false;
+	};
+
+	return {
+		postcssPlugin: 'mc-compare-scope',
+		Rule(rule) {
+			if (skipRule(rule)) {
+				return;
+			}
+			const out = [];
+			rule.selectors.forEach((sel) => {
+				const s = sel.trim();
+				if (!s || MC_SKIP.test(s) || s.includes('.mc-compare-scope')) {
+					out.push(sel);
+					return;
+				}
+				// Body-level lead classes: keep them outside the scope.
+				const lead = s.match(/^(\.admin-bar|\[dir="rtl"\])\s+([\s\S]+)$/);
+				if (lead) {
+					out.push(`${lead[1]} ${MC_SCOPE} ${lead[2]}`);
+					return;
+				}
+				// Inline roots: match the root itself AND any nested instance.
+				const head = s.match(/^(\.[A-Za-z0-9_-]+)([\s\S]*)$/);
+				if (head && MC_SELF_ROOTS.has(head[1])) {
+					out.push(`${MC_SCOPE}${head[1]}${head[2]}`);
+					out.push(`${MC_SCOPE} ${s}`);
+					return;
+				}
+				out.push(`${MC_SCOPE} ${s}`);
+			});
+			rule.selectors = out;
+		},
+	};
+};
+mcScopePlugin.postcss = true;
+
+/* The expanded bundle already carries a sourceMappingURL comment; the renamed
+ * .min copy must not inherit it (it would point at the wrong map). */
+const stripSourceMapComment = () =>
+	new Transform({
+		objectMode: true,
+		transform(file, encoding, callback) {
+			if (file.isBuffer()) {
+				file.contents = Buffer.from(String(file.contents).replace(/\/\*# sourceMappingURL=.*?\*\//g, ''));
+			}
+			callback(null, file);
+		},
+	});
 const paths = {
 	styles: {
 		src: ['src/**/*.scss'],
@@ -87,15 +172,13 @@ export const styles = () => {
 		gulp
 			.src(paths.styles.src)
 			.pipe(gulpif(!PRODUCTION, sourcemaps.init()))
-			//.pipe( sass().on( 'error', sass.logError ) )
 			.pipe(sass({ outputStyle: 'expanded' }).on('error', sass.logError))
-			.pipe(postcss([autoprefixer('last 30 versions', 'ie >= 10')]))
+			.pipe(postcss([mcScopePlugin(), autoprefixer('last 30 versions', 'ie >= 10')]))
 			.pipe(gcmq())
 			.pipe(gulpif(!PRODUCTION, sourcemaps.write()))
 			.pipe(gulp.dest(paths.styles.dest))
 			.pipe(rename({ suffix: '.min' }))
-			.pipe(postcss([autoprefixer('last 30 versions', 'ie >= 10')]))
-			.pipe(gcmq())
+			.pipe(stripSourceMapComment())
 			.pipe(gulpif(PRODUCTION, cleanCss({ compatibility: 'ie8' })))
 			.pipe(gulp.dest(paths.styles.dest))
 	);
@@ -112,8 +195,6 @@ export const copy = () => {
 export const scripts = () => {
 	return gulp
 		.src(paths.scripts.src)
-		.pipe(gulpif(!PRODUCTION, jshint()))
-		.pipe(gulpif(!PRODUCTION, jshint.reporter('default')))
 		.pipe(babel())
 		.pipe(gulp.dest(paths.scripts.dest))
 		.pipe(rename({ suffix: '.min' }))
@@ -142,9 +223,8 @@ export const pot = () => {
 export const watchChanges = () => {
 	gulp.watch('src/**/*.scss', styles);
 	gulp.watch('src/**/*.js', gulp.series(scripts));
-	gulp.watch('**/*.php');
 	gulp.watch(paths.images.src, gulp.series(images));
-	gulp.watch(paths.other.src, gulp.series(copy));
+gulp.watch(paths.other.src, gulp.series(copy));
 };
 
 export const phpcs = (done) => {
@@ -154,7 +234,7 @@ export const phpcs = (done) => {
 		done();
 	} catch (error) {
 		console.error('PHPCS found some issues (see above).');
-		done();
+		done(error);
 	}
 };
 
@@ -165,7 +245,7 @@ export const phpcbf = (done) => {
 		done();
 	} catch (error) {
 		console.error('PHPCBF encountered an error (maybe nothing to fix?).');
-		done();
+		done(error);
 	}
 };
 
